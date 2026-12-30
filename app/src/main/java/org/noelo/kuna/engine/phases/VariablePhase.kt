@@ -29,6 +29,7 @@ class VariablePhase : Phase {
         for ((key, name) in params) {
             regex(func.variables[key], key, name)
         }
+        foldParameterSpills(func, params)
         // Local variables in first-use order.
         var next = 1
         val order = firstUseOrder(func)
@@ -46,6 +47,34 @@ class VariablePhase : Phase {
         }
         func.asmLineCount = func.instructionCount
         return func.variables.size
+    }
+
+    /**
+     * A parameter that the prologue homes into the frame (`mov [rbp-0x18], rdi`) is the same
+     * variable twice: alias the slot to the parameter name and drop the copy, so the output
+     * reads `a0` instead of `v1 = a0;` at every use.
+     */
+    private fun foldParameterSpills(func: FuncIR, params: Map<String, String>) {
+        if (params.isEmpty()) return
+        val entry = func.blocks.firstOrNull() ?: return
+        val dropped = ArrayList<Stmt>()
+        for (stmt in entry.stmts) {
+            val assign = stmt as? Stmt.Assign ?: continue
+            val dst = assign.dst as? Expr.VarRef ?: continue
+            if (dst.kind != VarKind.STACK) continue
+            val src = assign.src as? Expr.VarRef ?: continue
+            val paramName = params[src.key] ?: continue
+            val info = func.variables[dst.key] ?: continue
+            info.name = paramName
+            info.kind = VarKind.PARAM
+            func.variables[src.key]?.let { info.type = it.type }
+            dropped.add(assign)
+        }
+        if (dropped.isEmpty()) return
+        val remaining = ArrayList<Stmt>(entry.stmts.size)
+        for (stmt in entry.stmts) if (!dropped.contains(stmt)) remaining.add(stmt)
+        entry.stmts.clear()
+        entry.stmts.addAll(remaining)
     }
 
     private fun firstUseOrder(func: FuncIR): List<String> {

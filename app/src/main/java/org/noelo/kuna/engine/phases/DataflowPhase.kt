@@ -20,6 +20,7 @@ class DataflowPhase : Phase {
         var folded = 0
         var strings = 0
         var dead = 0
+        var propagated = 0
 
         val stringsOn = state.options.raw("stringrecovery") != "off"
 
@@ -37,6 +38,7 @@ class DataflowPhase : Phase {
                     folded++
                     if (simplified != null) kept.add(simplified)
                 }
+                propagated += propagateTemporaries(kept)
                 val afterDead = removeDeadAssignments(kept, liveKeys)
                 dead += kept.size - afterDead.size
                 block.stmts.clear()
@@ -47,7 +49,8 @@ class DataflowPhase : Phase {
             func.statementCount = func.blocks.sumOf { it.stmts.size }
         }
 
-        return "$folded statements simplified, $dead dead definitions removed, $strings string literals"
+        return "$folded statements simplified, $propagated register copies inlined, " +
+            "$dead dead definitions removed, $strings string literals"
     }
 
     private fun simplify(stmt: Stmt, state: ProgramState, stringsOn: Boolean): Stmt? {
@@ -104,6 +107,106 @@ class DataflowPhase : Phase {
         }
         else -> null
     }
+
+    /**
+     * Single-use register copies inside a block: `eax = g + 1; g = eax` becomes
+     * `g = g + 1`. A copy is only inlined when the register is read exactly once afterwards,
+     * is not redefined in between, and no call intervenes (calls clobber caller-saved
+     * registers, so the copy would no longer describe the value).
+     */
+    private fun propagateTemporaries(stmts: MutableList<Stmt>): Int {
+        var changed = 0
+        var i = 0
+        while (i < stmts.size) {
+            val assign = stmts[i] as? Stmt.Assign
+            val dst = assign?.dst as? Expr.VarRef
+            if (assign == null || dst == null || dst.kind != VarKind.REGISTER) {
+                i++
+                continue
+            }
+            val key = dst.key
+            val srcKeys = HashSet<String>()
+            ExprUtil.keysUsed(assign.src, srcKeys)
+            var reads = 0
+            var lastUse = -1
+            var blocked = false
+            for (j in i + 1 until stmts.size) {
+                val next = stmts[j]
+                // A call, a memory write or a redefinition of anything the copy reads would
+                // change what the register means at the use site.
+                if (next is Stmt.CallStmt || next is Stmt.Store || definesKey(next, key) ||
+                    srcKeys.any { definesKey(next, it) }
+                ) {
+                    blocked = true
+                    break
+                }
+                if (!readsKey(next, key)) continue
+                reads++
+                lastUse = j
+                if (reads > 1) break
+            }
+            if (blocked || reads != 1 || lastUse < 0) {
+                i++
+                continue
+            }
+            val replaced = substitute(stmts[lastUse], key, assign.src)
+            if (replaced == null) {
+                i++
+                continue
+            }
+            stmts[lastUse] = replaced
+            stmts.removeAt(i)
+            changed++
+        }
+        return changed
+    }
+
+    private fun readsKey(stmt: Stmt, key: String): Boolean = when (stmt) {
+        is Stmt.Assign -> ExprUtil.usesKey(stmt.src, key) ||
+            ((stmt.dst as? Expr.Load)?.let { ExprUtil.usesKey(it.ptr, key) } ?: false)
+        is Stmt.Store -> ExprUtil.usesKey(stmt.ptr, key) || ExprUtil.usesKey(stmt.value, key)
+        is Stmt.CallStmt -> stmt.call.args.any { ExprUtil.usesKey(it, key) }
+        is Stmt.Branch -> ExprUtil.usesKey(stmt.condition, key)
+        is Stmt.Return -> ExprUtil.usesKey(stmt.value, key)
+        is Stmt.Unsupported -> false
+    }
+
+    private fun definesKey(stmt: Stmt, key: String): Boolean =
+        stmt is Stmt.Assign && (stmt.dst as? Expr.VarRef)?.key == key
+
+    private fun substitute(stmt: Stmt, key: String, value: Expr): Stmt? = when (stmt) {
+        is Stmt.Assign -> {
+            val dst = stmt.dst
+            when {
+                (dst as? Expr.VarRef)?.key == key -> null
+                dst is Expr.Load && ExprUtil.usesKey(dst.ptr, key) -> null
+                else -> Stmt.Assign(dst, substExpr(stmt.src, key, value), stmt.addr)
+            }
+        }
+        is Stmt.Store -> Stmt.Store(
+            ptr = substExpr(stmt.ptr, key, value),
+            value = substExpr(stmt.value, key, value),
+            size = stmt.size,
+            addr = stmt.addr,
+        )
+        is Stmt.CallStmt -> {
+            if (stmt.result != null && ExprUtil.usesKey(stmt.result, key)) {
+                null
+            } else {
+                Stmt.CallStmt(
+                    call = stmt.call.copy(args = stmt.call.args.map { substExpr(it, key, value) }),
+                    addr = stmt.addr,
+                    result = stmt.result,
+                )
+            }
+        }
+        is Stmt.Branch -> stmt.copy(condition = stmt.condition?.let { substExpr(it, key, value) })
+        is Stmt.Return -> stmt.copy(value = stmt.value?.let { substExpr(it, key, value) })
+        is Stmt.Unsupported -> null
+    }
+
+    private fun substExpr(expr: Expr, key: String, value: Expr): Expr =
+        ExprUtil.rewrite(expr) { e -> if (e is Expr.VarRef && e.key == key) value else null }
 
     private fun removeDeadAssignments(stmts: List<Stmt>, liveKeys: Set<String>): List<Stmt> {
         val out = ArrayList<Stmt>(stmts.size)

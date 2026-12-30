@@ -35,7 +35,7 @@ data class VarInfo(
     val key: String,
     var name: String,
     var type: DType = DType.UNKNOWN,
-    val kind: VarKind = VarKind.REGISTER,
+    var kind: VarKind = VarKind.REGISTER,
     val offset: Long = 0,
     var usedAsPointer: Boolean = false,
     var usedAsBool: Boolean = false,
