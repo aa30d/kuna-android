@@ -7,6 +7,7 @@ import org.junit.Test
 import org.noelo.kuna.engine.ir.Expr
 import org.noelo.kuna.engine.ir.ExprUtil
 import org.noelo.kuna.engine.ir.BinOp
+import org.noelo.kuna.engine.loader.Loader
 
 class PipelineTest {
 
@@ -35,11 +36,12 @@ class PipelineTest {
         val program = analyse()
         val summary = program.summaries().first { it.name == "check_pin" }
         val function = program.function(summary.address)
-        assertNotNull(function)
-        assertTrue("expected a loop, got ${function!!.loopCount}", function.loopCount >= 1)
-        assertTrue(function.text.contains("while ("))
-        assertTrue(function.text.contains("check_pin("))
-        assertTrue("no line map produced", function.lineMap.size > 5)
+        assertNotNull("check_pin should have an IR body", function)
+        val fn = function!!
+        assertTrue("expected a loop, got ${fn.loopCount}", fn.loopCount >= 1)
+        assertTrue("loop header not structured: ${fn.text}", fn.text.contains("while ("))
+        assertTrue("signature line missing: ${fn.text}", fn.text.contains("check_pin("))
+        assertTrue("no line map produced", fn.lineMap.size > 5)
     }
 
     @Test

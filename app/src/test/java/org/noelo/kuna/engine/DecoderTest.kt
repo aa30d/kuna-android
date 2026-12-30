@@ -87,7 +87,7 @@ class DecoderTest {
         assertEquals("xor eax, eax", x86(0x31, 0xC0).decode(0).text)
         assertEquals("sete al", x86(0x0F, 0x94, 0xC0).decode(0).text)
         assertEquals("movzx eax, [rax]", x86(0x0F, 0xB6, 0x00).decode(0).text)
-        assertEquals("movsbl", x86(0x0F, 0xBE, 0xC0).decode(0).mnemonic.replace("movsx", "movsbl"))
+        assertEquals("movsx eax, al", x86(0x0F, 0xBE, 0xC0).decode(0).text)
     }
 
     @Test
@@ -115,8 +115,8 @@ class DecoderTest {
         // nop = 1f 20 03 d5
         assertEquals("nop", armWord(0x1F, 0x20, 0x03, 0xD5).decode(0).mnemonic)
 
-        // b.eq +8 = 40 00 00 54
-        val beq = armWord(0x40, 0x00, 0x00, 0x54).decode(0)
+        // b.eq +8 (imm26 = 2) = 02 00 00 54
+        val beq = armWord(0x02, 0x00, 0x00, 0x54).decode(0)
         assertEquals("b.eq", beq.mnemonic)
         assertEquals(8L, beq.target)
 

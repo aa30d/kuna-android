@@ -46,7 +46,7 @@ data class KunaUiState(
     val selectedFunction: Long? = null,
     val selectedLine: Int = 0,
     val tab: WorkspaceTab = WorkspaceTab.SOURCE,
-    val sideBySide: Boolean = false,
+    val sideBySide: Boolean = true,
     val error: String? = null,
     val stats: ProgramStats? = null,
     val timings: List<PhaseTiming> = emptyList(),
@@ -72,6 +72,12 @@ class WorkbenchViewModel : ViewModel() {
 
     private var fileBytes: ByteArray? = null
     private var currentOptions = OptionSet.defaults()
+
+    // The P0 knowledge plane is rebuilt with every analysis, so the UI keeps its own log of
+    // user renames and replays them: renaming a function survives re-running the pipeline.
+    private val functionRenames = HashMap<Long, String>()
+    private val globalRenames = HashMap<Long, String>()
+    private val variableRenames = HashMap<Long, HashMap<String, String>>()
 
     fun openBinary(fileName: String, bytes: ByteArray) {
         if (bytes.isEmpty()) {
@@ -152,6 +158,7 @@ class WorkbenchViewModel : ViewModel() {
                 }
             }
             outcome.onSuccess { program ->
+                applyRenames(program)
                 val summaries = program.summaries()
                 _state.update {
                     it.copy(
@@ -246,6 +253,7 @@ class WorkbenchViewModel : ViewModel() {
     fun renameFunction(address: Long, newName: String) {
         val program = _state.value.program ?: return
         program.renameFunction(address, newName)
+        program.function(address)?.let { functionRenames[address] = it.name }
         refreshAfterRename("renamed to " + (program.function(address)?.name ?: newName))
     }
 
@@ -253,13 +261,31 @@ class WorkbenchViewModel : ViewModel() {
         val program = _state.value.program ?: return
         val address = _state.value.selectedFunction ?: return
         program.renameVariable(address, key, newName)
+        program.function(address)?.variables?.get(key)?.name?.let { shown ->
+            variableRenames.getOrPut(address) { HashMap() }[key] = shown
+        }
         refreshAfterRename("renamed variable to $newName")
     }
 
     fun renameGlobal(address: Long, newName: String) {
         val program = _state.value.program ?: return
         program.renameGlobal(address, newName)
+        globalRenames[address] = newName
         refreshAfterRename("renamed global to $newName")
+    }
+
+    /** Replay user renames onto a freshly analysed program so options never lose them. */
+    private fun applyRenames(program: KunaProgram) {
+        for ((address, name) in functionRenames) program.renameFunction(address, name)
+        for ((address, name) in globalRenames) program.renameGlobal(address, name)
+        for ((functionAddress, names) in variableRenames) {
+            val function = program.function(functionAddress) ?: continue
+            for ((key, shown) in names) {
+                if (function.variables.containsKey(key)) {
+                    program.renameVariable(functionAddress, key, shown)
+                }
+            }
+        }
     }
 
     private fun refreshAfterRename(message: String) {

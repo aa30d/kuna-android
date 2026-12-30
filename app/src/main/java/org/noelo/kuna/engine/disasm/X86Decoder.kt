@@ -555,16 +555,15 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
             )
         }
         val end = addr + length
-        val fixed = if (ripMem != null) {
-            operands.map { op ->
-                if (op is Operand.Mem && op.base == "rip" && op.absolute == null) {
-                    Operand.Mem(op.base, op.index, op.scale, op.disp, op.size, end + op.disp)
-                } else {
-                    op
-                }
+        // A rip-relative operand is rewritten into a plain absolute one, so both the text and
+        // the lifter see the same address the instruction actually touches.
+        val fixed = operands.map { op ->
+            if (op is Operand.Mem && op.base == "rip") {
+                val absolute = op.absolute ?: (end + op.disp)
+                Operand.Mem(null, null, 1, absolute, op.size, absolute)
+            } else {
+                op
             }
-        } else {
-            operands
         }
         val text = mnemonic + (if (fixed.isEmpty()) "" else " " + fixed.joinToString(", ") { formatOperand(it) })
         val bytes = image.read(addr, length) ?: ByteArray(0)
