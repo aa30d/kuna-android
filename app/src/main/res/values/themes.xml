@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+      The workbench is dark-only by design (it mirrors the wasm decompiler at
+      decompile.run), so the platform theme only has to keep the window dark before
+      Compose takes over.
+    -->
+    <style name="Theme.Kuna" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/kuna_ground</item>
+        <item name="android:statusBarColor">@color/kuna_panel</item>
+        <item name="android:navigationBarColor">@color/kuna_ground</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:colorAccent">@color/kuna_accent</item>
+    </style>
+</resources>
