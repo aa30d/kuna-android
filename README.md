@@ -115,6 +115,14 @@ in `preview/data.js` is parsed out of `objdump` by `tools/gen_preview_data.py`),
 assembly pane is real while the pseudo-C is the shape the Kotlin printer produces. The
 engine itself does not run in the browser.
 
+```
+node tools/check_preview.js        # renders every view against a stub DOM
+```
+
+The checker exercises the tokenizer, the rename overlay, the byte-level data dump and the
+option transforms (`loopexitcond`, `postinc`), so a broken render fails loudly instead of
+just looking odd.
+
 ## Layout
 
 ```

@@ -50,7 +50,7 @@ CODE = {
         ("v1 = v1 + (int)*(char *)(a0 + v2);", 0x40106B),
         ("v2 = v2 + 1;", 0x40106E),
         ("}", 0x401084),
-        ("dat_403000 = dat_403000 + 1;", 0x40108F),
+        ("g_attempts = g_attempts + 1;", 0x40108F),
         ("return (int)(v1 == 0x1a2);", 0x40109C),
         ("}", 0x4010A3),
     ],
@@ -102,7 +102,7 @@ CODE = {
         ("unsigned long v4 = my_strlen(&g_banner);", 0x40117C),
         ("sys_write(1, &g_banner, v4);", 0x40118C),
         ("sys_write(1, \"\\n\", 1);", 0x401196),
-        ("return v1 + v2 + v3 + (int)v4 + dat_403000;", 0x4011B5),
+        ("return v1 + v2 + v3 + (int)v4 + g_attempts;", 0x4011B5),
         ("}", 0x4011B5),
     ],
     "sys_write": [
@@ -211,7 +211,22 @@ META = {
     "sys_exit": {"callers": 0, "loops": 1, "gotos": 0},
 }
 
-ORDER = ["_start", "sys_write", "sys_exit", "check_pin", "fib", "classify", "my_strlen"]
+# Address order, matching the app: the rail is KunaProgram.summaries().sortedBy { address }.
+ORDER = ["sys_write", "sys_exit", "check_pin", "fib", "classify", "my_strlen", "_start"]
+
+def indent_code(code):
+    """Indent the authored C the way the printer does, so the preview reads like real output."""
+    out = []
+    depth = 0
+    for text, addr in code:
+        line = text.strip()
+        if line.startswith("}"):
+            depth = max(0, depth - 1)
+        out.append(("    " * depth + line, addr))
+        if line.endswith("{"):
+            depth += 1
+    return out
+
 
 out_functions = []
 for name in ORDER:
@@ -225,7 +240,7 @@ for name in ORDER:
             "name": name,
             "addr": fn["addr"],
             "signature": code[0][0],
-            "lines": [{"t": t, "a": a} for t, a in code],
+            "lines": [{"t": t, "a": a} for t, a in indent_code(code)],
             "asm": fn["insns"],
             "blocks": blocks,
             "blocks_count": len(blocks),
