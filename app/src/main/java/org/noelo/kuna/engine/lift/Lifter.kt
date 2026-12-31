@@ -461,13 +461,19 @@ class Lifter(
             "syscall", "sysenter", "int", "svc" -> {
                 // The Linux ABI: number in rax (x86-64) or x8 (AArch64), then up to six
                 // argument registers, result in rax/x0.
-                val args = ArrayList<Expr>(7)
-                if (arch == Arch.AARCH64) {
-                    args.add(readReg("x8", ptrSize))
-                    for (r in listOf("x0", "x1", "x2", "x3", "x4", "x5")) args.add(readReg(r, ptrSize))
+                val numeric = if (arch == Arch.AARCH64) "x8" else "rax"
+                val argRegs = if (arch == Arch.AARCH64) {
+                    listOf("x0", "x1", "x2", "x3", "x4", "x5")
                 } else {
-                    args.add(readReg("rax", ptrSize))
-                    for (r in listOf("rdi", "rsi", "rdx", "r10", "r8", "r9")) args.add(readReg(r, ptrSize))
+                    listOf("rdi", "rsi", "rdx", "r10", "r8", "r9")
+                }
+                val args = ArrayList<Expr>(7)
+                args.add(readReg(numeric, ptrSize))
+                for (r in argRegs) {
+                    // Only registers that were actually set are arguments; stopping at the
+                    // first gap keeps `syscall(1, a0, a1, a2)` free of unused slots.
+                    if (!regs.containsKey(r)) break
+                    args.add(readReg(r, ptrSize))
                 }
                 val call = Expr.Call(null, "syscall", args, ptrSize, returnsValue = true)
                 block.stmts.add(Stmt.CallStmt(call, insn.addr))

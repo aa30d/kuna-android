@@ -52,6 +52,9 @@ class DiagnosticsTest {
                 )
             }
             report.appendLine(
+                "   ir: " + func.blocks.flatMap { it.stmts }.take(18).joinToString(" | "),
+            )
+            report.appendLine(
                 "   text: " +
                     func.text.lines().take(16).joinToString(" | ") { it.trim() },
             )
