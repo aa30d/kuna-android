@@ -109,6 +109,13 @@ jobs:
           ls -l app/src/main/jniLibs/arm64-v8a/
           file app/src/main/jniLibs/arm64-v8a/libkuna_core.so
           du -sh app/src/main/jniLibs
+          {
+            echo
+            echo "after fetch: pwd=$(pwd)"
+            ls -lR app/src/main/jniLibs || true
+            find . -name 'libkuna_core.so' || true
+            git status --short | head -n 10 || true
+          } >> "$GITHUB_WORKSPACE/core-smoke.txt"
 
       - name: Assemble debug APK
         run: |
@@ -145,6 +152,9 @@ jobs:
           {
             echo
             echo "jniLibs on disk:"
+            echo "verify: pwd=$(pwd)"
+            ls -lR app/src/main/jniLibs || true
+            find . -name 'libkuna_core.so' || true
             ls -l app/src/main/jniLibs/arm64-v8a/ || true
             echo "merged native libs:"
             find app/build/intermediates -name '*kuna*' 2>/dev/null | head -n 10 || true
