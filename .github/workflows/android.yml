@@ -116,10 +116,24 @@ jobs:
             echo "CI build failed on \`${{ github.sha }}\` (run ${{ github.run_number }})."
             echo ""
             echo '```'
-            grep -E "^(e:|w: .*(error|Unresolved)|FAILURE|> Task .*FAILED|.*error: )" "$BUILD_LOG" | head -n 40
+            grep -E "^(e:|FAILURE|> Task .*FAILED)" "$BUILD_LOG" | head -n 30
             echo '...'
-            tail -n 60 "$BUILD_LOG"
+            tail -n 40 "$BUILD_LOG"
             echo '```'
+            if [ -d app/build/test-results/testDebugUnitTest ]; then
+              echo ""
+              echo "**Unit tests**"
+              echo ""
+              echo '```'
+              for f in app/build/test-results/testDebugUnitTest/*.xml; do
+                [ -f "$f" ] || continue
+                grep -q "<failure\|<error" "$f" || continue
+                echo "--- $(basename "$f")"
+                sed -n 's/.*<testcase name="\([^"]*\)".*/CASE: \1/p' "$f" | head -n 30
+                sed -n 's/.*<failure message="\([^"]*\)".*/FAIL: \1/p' "$f" | head -n 20
+              done
+              echo '```'
+            fi
           } > /tmp/comment.md
           if [ -n "$pr" ]; then
             gh pr comment "$pr" --body-file /tmp/comment.md
