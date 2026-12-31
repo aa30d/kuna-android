@@ -60,10 +60,19 @@ object CfgBuilder {
             val (reads, writes) = LinkedHashSet<String>() to LinkedHashSet<String>()
             for (insn in block.instructions) {
                 val (r, w) = RegisterEffects.readsWrites(insn, arch)
-                block.uses.addAll(r.filter { it !in writes })
-                block.defs.addAll(w)
-                reads.addAll(r)
-                writes.addAll(w)
+                // Canonical names ("rax", not "eax"): the lifter keys its value map the same
+                // way, so liveness and value materialisation have to agree or a live value is
+                // never spilled and reads become uninitialised variables.
+                for (name in r) {
+                    val key = RegisterEffects.canonical(name, arch)
+                    if (key !in writes) block.uses.add(key)
+                    reads.add(key)
+                }
+                for (name in w) {
+                    val key = RegisterEffects.canonical(name, arch)
+                    block.defs.add(key)
+                    writes.add(key)
+                }
             }
 
             when (last.flow) {

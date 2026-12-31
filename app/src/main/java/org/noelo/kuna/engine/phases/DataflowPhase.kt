@@ -83,17 +83,21 @@ class DataflowPhase : Phase {
     private fun foldAddressArg(expr: Expr, state: ProgramState, stringsOn: Boolean): Expr {
         val folded = ExprUtil.fold(expr)
         if (!stringsOn) return folded
-        val address = constantAddress(folded) ?: return foldAddressValue(folded, state)
-        val image = state.image
-        if (address == 0L || image.isExecutable(address)) return folded
+        return addressLiteral(folded, state)
+    }
+
+    private fun foldAddressValue(expr: Expr, state: ProgramState): Expr =
+        if (expr.size >= 8) addressLiteral(expr, state) else expr
+
+    private fun addressLiteral(expr: Expr, state: ProgramState): Expr {
+        val address = constantAddress(expr) ?: return expr
+        if (address == 0L || state.image.isExecutable(address)) return expr
         val text = state.symbols.string(address)
         if (text != null) return Expr.GlobalAddr(address, 8, "str_%x".format(address), text)
         val name = state.symbols.global(address)
         if (name != null) return Expr.GlobalAddr(address, 8, name)
-        return folded
+        return expr
     }
-
-    private fun foldAddressValue(expr: Expr, state: ProgramState): Expr = expr
 
     private fun constantAddress(expr: Expr): Long? = when (expr) {
         is Expr.Const -> expr.value
