@@ -93,7 +93,7 @@ jobs:
             echo "\$ kuna disassemble sample.elf $entry --addr --count 12"
             "$host_bin" disassemble "$sample" "$entry" --addr --count 12 | head -n 15 || true
           } > "$GITHUB_WORKSPACE/core-smoke.txt" 2>&1 || echo "smoke test failed" >> "$GITHUB_WORKSPACE/core-smoke.txt"
-          cat "$RUNNER_TEMP/core-smoke.txt"
+          cat "$GITHUB_WORKSPACE/core-smoke.txt"
           # The arm64 build is the one a phone runs; prove it starts even though this runner
           # cannot execute it natively.
           sudo apt-get update -qq > /dev/null 2>&1 || true
@@ -145,28 +145,6 @@ jobs:
             echo "- artifact: **kuna-debug-apk** on this run"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Verify the rust core is packaged
-        run: |
-          apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          listing=$(unzip -l "$apk" | grep -E 'lib/' || true)
-          {
-            echo
-            echo "jniLibs on disk:"
-            echo "verify: pwd=$(pwd)"
-            ls -lR app/src/main/jniLibs || true
-            find . -name 'libkuna_core.so' || true
-            ls -l app/src/main/jniLibs/arm64-v8a/ || true
-            echo "merged native libs:"
-            find app/build/intermediates -name '*kuna*' 2>/dev/null | head -n 10 || true
-            echo "apk lib/ entries:"
-            echo "$listing"
-          } >> "$GITHUB_WORKSPACE/core-smoke.txt"
-          echo "$listing"
-          unzip -l "$apk" | grep -q 'libkuna_core.so' || {
-            echo "::error::libkuna_core.so did not make it into the APK"
-            exit 1
-          }
-
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -195,6 +173,28 @@ jobs:
             echo ""
             echo "- direct download: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/app-debug.apk"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Verify the rust core is packaged
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          listing=$(unzip -l "$apk" | grep -E 'lib/' || true)
+          {
+            echo
+            echo "jniLibs on disk:"
+            echo "verify: pwd=$(pwd)"
+            ls -lR app/src/main/jniLibs || true
+            find . -name 'libkuna_core.so' || true
+            ls -l app/src/main/jniLibs/arm64-v8a/ || true
+            echo "merged native libs:"
+            find app/build/intermediates -name '*kuna*' 2>/dev/null | head -n 10 || true
+            echo "apk lib/ entries:"
+            echo "$listing"
+          } >> "$GITHUB_WORKSPACE/core-smoke.txt"
+          echo "$listing"
+          unzip -l "$apk" | grep -q 'libkuna_core.so' || {
+            echo "::error::libkuna_core.so did not make it into the APK"
+            exit 1
+          }
 
       - name: Unit tests
         run: |
