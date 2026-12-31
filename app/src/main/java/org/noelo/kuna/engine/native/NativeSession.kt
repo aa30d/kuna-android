@@ -25,7 +25,14 @@ class NativeSession(
 
     fun listing(): List<Entry> {
         listing?.let { return it }
-        val result = NativeCore.run(binary, listOf("functions", input.absolutePath), workspace)
+        // A big image is analysed from scratch here, which is the expensive call.
+        val result = NativeCore.run(
+            binary,
+            listOf("functions", input.absolutePath),
+            workspace,
+            timeoutSeconds = 900,
+            capBytes = 8 shl 20,
+        )
         if (!result.ok) throw NativeFailure(result.failure())
         val entries = ArrayList<Entry>()
         for (line in result.stdout.lineSequence()) {

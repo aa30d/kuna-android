@@ -94,19 +94,34 @@ jobs:
             "$host_bin" disassemble "$sample" "$entry" --addr --count 12 | head -n 15 || true
           } > "$GITHUB_WORKSPACE/core-smoke.txt" 2>&1 || echo "smoke test failed" >> "$GITHUB_WORKSPACE/core-smoke.txt"
           cat "$GITHUB_WORKSPACE/core-smoke.txt"
-          # The arm64 build is the one a phone runs; prove it starts even though this runner
-          # cannot execute it natively.
+          # The release binary keeps its symbols; the APK does not need them, and stripping
+          # takes ~50 MB off what a phone has to download.
           sudo apt-get update -qq > /dev/null 2>&1 || true
-          sudo apt-get install -y -qq qemu-user-static > /dev/null 2>&1 || true
+          sudo apt-get install -y -qq qemu-user-static binutils-aarch64-linux-gnu > /dev/null 2>&1 || true
+          stripped="$work/device/kuna-stripped"
+          cp "$dev_bin" "$stripped"
+          if command -v aarch64-linux-gnu-strip > /dev/null; then
+            aarch64-linux-gnu-strip --strip-all "$stripped" || cp "$dev_bin" "$stripped"
+          elif command -v llvm-strip > /dev/null; then
+            llvm-strip --strip-all "$stripped" || cp "$dev_bin" "$stripped"
+          fi
+          chmod +x "$stripped"
+          ls -l "$dev_bin" "$stripped" | tee -a "$GITHUB_WORKSPACE/core-smoke.txt"
+          # The arm64 build is the one a phone runs; prove it starts even though this runner
+          # cannot execute it natively. This runs after stripping on purpose.
           if command -v qemu-aarch64-static > /dev/null; then
-            qemu_version=$(qemu-aarch64-static "$dev_bin" --version 2>&1 | head -n 1 || true)
-            echo "arm64: $qemu_version" >> "$GITHUB_WORKSPACE/core-smoke.txt"
+            qemu_version=$(qemu-aarch64-static "$stripped" --version 2>&1 | head -n 1 || true)
+            echo "arm64 under qemu: $qemu_version" >> "$GITHUB_WORKSPACE/core-smoke.txt"
+            case "$qemu_version" in
+              "kuna "*) ;;
+              *) echo "::error::the arm64 core does not start: $qemu_version"; exit 1 ;;
+            esac
           else
             echo "arm64: qemu unavailable, the cross-arch start test was skipped" \
               >> "$GITHUB_WORKSPACE/core-smoke.txt"
           fi
           mkdir -p app/src/main/jniLibs/arm64-v8a
-          cp "$dev_bin" app/src/main/jniLibs/arm64-v8a/libkuna_core.so
+          cp "$stripped" app/src/main/jniLibs/arm64-v8a/libkuna_core.so
           ls -l app/src/main/jniLibs/arm64-v8a/
           file app/src/main/jniLibs/arm64-v8a/libkuna_core.so
           du -sh app/src/main/jniLibs

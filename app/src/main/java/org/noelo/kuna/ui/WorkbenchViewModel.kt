@@ -284,17 +284,32 @@ class WorkbenchViewModel : ViewModel() {
 
     private fun loadNativeCode(address: Long) {
         val session = nativeSession ?: return
+        // The core re-analyses the file per call, so a big binary takes a while: say so instead
+        // of leaving an empty pane.
+        _state.update {
+            it.copy(
+                analyzing = true,
+                progressLabel = "rust core · decompiling 0x%x".format(address),
+            )
+        }
         viewModelScope.launch {
             val outcome = withContext(Dispatchers.IO) { runCatching { session.decompile(address) } }
             outcome.onSuccess { text ->
                 _state.update {
                     if (it.selectedFunction != address) it
-                    else it.copy(codeText = text, revision = it.revision + 1)
+                    else it.copy(
+                        codeText = text,
+                        analyzing = false,
+                        progressLabel = "",
+                        revision = it.revision + 1,
+                    )
                 }
             }.onFailure { failure ->
                 _state.update {
                     it.copy(
                         codeText = "/* ${failure.message ?: "the rust core failed"} */",
+                        analyzing = false,
+                        progressLabel = "",
                         error = failure.message,
                     )
                 }
