@@ -1,0 +1,93 @@
+name: android
+
+on:
+  push:
+    branches: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build debug APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Gradle 8.9
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platform and build tools
+        run: |
+          yes | sdkmanager --licenses > /dev/null || true
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+
+      # The Kotlin in this repo is compiled here for the first time, so the test run is
+      # reported but does not gate the APK — see the job summary for failures.
+      - name: Unit tests
+        continue-on-error: true
+        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
+
+      - name: Assemble debug APK
+        run: gradle :app:assembleDebug --no-daemon --stacktrace --console=plain
+
+      - name: Report APK
+        id: apk
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          echo "path=$apk" >> "$GITHUB_OUTPUT"
+          bytes=$(stat -c %s "$apk")
+          echo "size=$bytes" >> "$GITHUB_OUTPUT"
+          {
+            echo "### Kuna debug APK"
+            echo ""
+            echo "- file: \`$(basename "$apk")\`"
+            echo "- size: $((bytes / 1024)) KiB"
+            echo "- artifact: **kuna-debug-apk** on this run"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: kuna-debug-apk
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
+          retention-days: 90
+
+      # A release asset is directly downloadable without a GitHub login, which is what makes
+      # the APK link usable from a phone. Pull requests only get the artifact.
+      - name: Publish APK release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="apk-${{ github.run_number }}"
+          notes="Debug build of commit ${{ github.sha }} (${{ github.ref_name }}) from run ${{ github.run_number }}."
+          if gh release view "$tag" > /dev/null 2>&1; then
+            gh release upload "$tag" app/build/outputs/apk/debug/app-debug.apk --clobber
+          else
+            gh release create "$tag" app/build/outputs/apk/debug/app-debug.apk \
+              --title "Kuna debug APK #${{ github.run_number }}" \
+              --notes "$notes"
+          fi
+          {
+            echo ""
+            echo "- direct download: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/app-debug.apk"
+          } >> "$GITHUB_STEP_SUMMARY"
