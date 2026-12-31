@@ -237,7 +237,8 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
             }
             in 0x70..0x7F -> {
                 condition = ccNames[op - 0x70]
-                val t = addr + d.i + d.s8()
+                val disp = d.s8().toLong()
+                val t = addr + d.i + disp
                 target = t
                 emit("j$condition", listOf(Operand.Rel(t)), FlowKind.COND_JUMP)
             }
@@ -327,7 +328,8 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
                 emit(shiftNames[r.regField and 7], listOf(r.operand(), count))
             }
             in 0xE0..0xE3 -> {
-                val t = addr + d.i + d.s8()
+                val disp = d.s8().toLong()
+                val t = addr + d.i + disp
                 val name = when (op) {
                     0xE0 -> "loopne"
                     0xE1 -> "loope"
@@ -338,17 +340,20 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
                 emit(name, listOf(Operand.Rel(t)), FlowKind.COND_JUMP)
             }
             0xE8 -> {
-                val t = addr + d.i + d.s32()
+                val disp = d.s32().toLong()
+                val t = addr + d.i + disp
                 target = t
                 emit("call", listOf(Operand.Rel(t)), FlowKind.CALL)
             }
             0xE9 -> {
-                val t = addr + d.i + d.s32()
+                val disp = d.s32().toLong()
+                val t = addr + d.i + disp
                 target = t
                 emit("jmp", listOf(Operand.Rel(t)), FlowKind.JUMP)
             }
             0xEB -> {
-                val t = addr + d.i + d.s8()
+                val disp = d.s8().toLong()
+                val t = addr + d.i + disp
                 target = t
                 emit("jmp", listOf(Operand.Rel(t)), FlowKind.JUMP)
             }
@@ -455,13 +460,15 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
             }
             in 0x80..0x8F -> {
                 condition = ccNames[op2 - 0x80]
-                val t = addr + d.i + d.s32()
+                val disp = d.s32().toLong()
+                val t = addr + d.i + disp
                 target = t
                 emit("j$condition", listOf(Operand.Rel(t)), FlowKind.COND_JUMP)
             }
             0x84, 0x85 -> {
                 condition = if (op2 == 0x84) "e" else "ne"
-                val t = addr + d.i + d.s32()
+                val disp = d.s32().toLong()
+                val t = addr + d.i + disp
                 target = t
                 emit("j$condition", listOf(Operand.Rel(t)), FlowKind.COND_JUMP)
             }

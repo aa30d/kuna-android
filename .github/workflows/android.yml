@@ -134,6 +134,14 @@ jobs:
               done
               echo '```'
             fi
+            if [ -f app/build/diag.txt ]; then
+              echo ""
+              echo "**Analysis dump**"
+              echo ""
+              echo '```'
+              head -n 150 app/build/diag.txt
+              echo '```'
+            fi
           } > /tmp/comment.md
           if [ -n "$pr" ]; then
             gh pr comment "$pr" --body-file /tmp/comment.md

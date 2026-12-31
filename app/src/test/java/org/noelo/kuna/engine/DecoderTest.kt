@@ -78,7 +78,8 @@ class DecoderTest {
             warnings = emptyList(),
         )
         val insn = X86Decoder(img, Arch.X86_64).decode(0x401084)
-        assertEquals("jne", insn.condition)
+        assertEquals("jne", insn.mnemonic)
+        assertEquals("ne", insn.condition)
         assertEquals(0x401058L, insn.target)
     }
 
@@ -115,8 +116,9 @@ class DecoderTest {
         // nop = 1f 20 03 d5
         assertEquals("nop", armWord(0x1F, 0x20, 0x03, 0xD5).decode(0).mnemonic)
 
-        // b.eq +8 (imm26 = 2) = 02 00 00 54
-        val beq = armWord(0x02, 0x00, 0x00, 0x54).decode(0)
+        // b.eq +8: B.cond carries imm19 in bits 5..23 and cond in bits 0..3, so
+        // 0x54000040 = imm19 2 (+8) with cond 0 (eq) = 40 00 00 54
+        val beq = armWord(0x40, 0x00, 0x00, 0x54).decode(0)
         assertEquals("b.eq", beq.mnemonic)
         assertEquals(8L, beq.target)
 
