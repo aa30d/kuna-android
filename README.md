@@ -24,9 +24,13 @@ interactions) so the design can be looked at without an Android build.
 
 ## Install
 
-Every push is built by CI and published as a release, so the newest APK is always at
-**[releases/latest](https://github.com/aa30d/kuna-android/releases/latest)** — the asset is
-`app-debug.apk`, debug-signed, `minSdk` 26, no login needed:
+Every push is built by CI (`.github/workflows/android.yml`) and published as a release
+asset, so this link always points at the newest build:
+
+**https://github.com/aa30d/kuna-android/releases/latest/download/app-debug.apk**
+
+Debug-signed, `minSdk` 26, no GitHub login needed. On a phone, open the link and tap
+install; on a desktop:
 
 ```
 adb install -r app-debug.apk

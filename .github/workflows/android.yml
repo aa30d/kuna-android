@@ -102,6 +102,17 @@ jobs:
           set -o pipefail
           gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$BUILD_LOG"
 
+      - name: Prune old APK releases
+        if: github.event_name != 'pull_request'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release list --limit 100 --json tagName \
+            --jq '.[] | select(.tagName | startswith("apk-")) | .tagName' \
+            | tail -n +6 \
+            | while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done
+
       # The engine's own output for the bundled sample, posted (and then refreshed) on the
       # pull request so a reviewer can read the decompiled result without installing the APK.
       - name: Post analysis dump
