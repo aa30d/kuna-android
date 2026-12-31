@@ -163,7 +163,7 @@ object Graph {
 
         val assigned = BooleanArray(n)
         val components = ArrayList<List<Int>>()
-        for (i in post.indices.asReversed()) {
+        for (i in post.size - 1 downTo 0) {
             val node = post[i]
             if (assigned[node]) continue
             val component = ArrayList<Int>()

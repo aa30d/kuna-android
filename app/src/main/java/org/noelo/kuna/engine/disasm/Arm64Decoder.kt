@@ -118,10 +118,10 @@ class Arm64Decoder(private val image: BinaryImage) {
             return emit("blr", listOf(reg(x64((word ushr 5) and 31))), FlowKind.CALL)
         }
         if (word and 0xFFE0001F.toInt() == 0xD4000001.toInt()) {
-            return emit("svc", listOf(imm((word ushr 5) and 0xFFFF.toLong())), FlowKind.INTERRUPT)
+            return emit("svc", listOf(imm(((word ushr 5) and 0xFFFF).toLong())), FlowKind.INTERRUPT)
         }
         if (word and 0xFFE0001F.toInt() == 0xD4200000.toInt()) {
-            return emit("brk", listOf(imm((word ushr 5) and 0xFFFF.toLong())), FlowKind.STOP)
+            return emit("brk", listOf(imm(((word ushr 5) and 0xFFFF).toLong())), FlowKind.STOP)
         }
 
         // --- move wide --------------------------------------------------------------------
@@ -149,7 +149,8 @@ class Arm64Decoder(private val image: BinaryImage) {
             val immhi = (word ushr 5) and 0x7FFFF
             val imm = (immhi.toLong() shl 2) or immlo.toLong()
             val signed = if (imm and 0x100000 != 0L) imm - 0x200000 else imm
-            val target = if (isPage) (addr and 0xFFFFFFFFFFFFF000L) + (signed shl 12) else addr + signed
+            // page-align with a negative mask: 0xFFFFFFFFFFFFF000 does not fit in a Long literal
+            val target = if (isPage) (addr and -0x1000L) + (signed shl 12) else addr + signed
             return emit(if (isPage) "adrp" else "adr", listOf(reg(x64((word and 31))), imm(target)))
         }
 

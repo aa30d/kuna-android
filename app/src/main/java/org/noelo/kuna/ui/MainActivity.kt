@@ -37,7 +37,7 @@ class MainActivity : ComponentActivity() {
      */
     private fun openSharedBinary(intent: Intent?) {
         if (intent == null) return
-        val uri: Uri? = when (intent.action) {
+        val uri = when (intent.action) {
             Intent.ACTION_VIEW -> intent.data
             Intent.ACTION_SEND -> IntentCompat.getParcelableExtra(
                 intent,

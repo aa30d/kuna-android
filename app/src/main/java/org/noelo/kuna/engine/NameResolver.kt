@@ -25,7 +25,7 @@ class SymbolTable(private val image: BinaryImage) : NameResolver {
 
     private val byAddress: Map<Long, KunaSymbol> = buildMap {
         for (s in image.symbols) {
-            if (s.address == 0L || s.kind == SymbolKind.IMPORT) continue
+            if (s.address == 0L || s.source == SymbolSource.IMPORT) continue
             if (!containsKey(s.address)) put(s.address, s)
         }
     }

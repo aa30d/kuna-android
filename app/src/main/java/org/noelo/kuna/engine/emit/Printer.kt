@@ -32,8 +32,11 @@ class Printer(
         emit(signatureLine(), 0)
         emit("{", 0)
         indent = 1
-        val ast = func.ast ?: Node.Seq(emptyList())
-        printSeq(ast)
+        when (val ast = func.ast) {
+            null -> printSeq(Node.Seq(emptyList()))
+            is Node.Seq -> printSeq(ast)
+            else -> printSeq(Node.Seq(listOf(ast)))
+        }
         indent = 0
         emit("}", 0)
         return lines.joinToString("\n") to lineAddrs.toList()

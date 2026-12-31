@@ -4,6 +4,7 @@ import org.noelo.kuna.engine.BinaryImage
 import org.noelo.kuna.engine.KunaSymbol
 import org.noelo.kuna.engine.NameResolver
 import org.noelo.kuna.engine.SymbolTable
+import org.noelo.kuna.engine.OptionSet
 import org.noelo.kuna.engine.disasm.Disassembler
 import org.noelo.kuna.engine.ir.FuncIR
 

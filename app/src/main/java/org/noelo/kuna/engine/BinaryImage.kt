@@ -81,7 +81,7 @@ class BinaryImage(
     /** Fast symbol lookup by address (first symbol wins, imports excluded). */
     private val byAddress: Map<Long, KunaSymbol> = buildMap {
         for (s in symbols) {
-            if (s.kind == SymbolKind.IMPORT) continue
+            if (s.source == SymbolSource.IMPORT) continue
             if (!containsKey(s.address)) put(s.address, s)
         }
     }
