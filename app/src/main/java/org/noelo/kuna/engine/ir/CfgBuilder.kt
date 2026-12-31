@@ -110,8 +110,11 @@ object CfgBuilder {
             for (block in func.blocks.asReversed()) {
                 val liveOut = HashSet<String>()
                 for (s in block.successors) liveOut.addAll(func.blocks[s].liveIn)
-                val liveIn = HashSet(block.uses)
-                for (d in block.defs) if (d !in liveOut) liveIn.remove(d)
+                // liveIn = uses ∪ (liveOut \ defs). A definition only kills liveness for
+                // values that reach the end of the block; removing every def from `uses`
+                // killed the live-in of a register that is read *before* being redefined
+                // (the return register of a call, then a call in the same block).
+                val liveIn = LinkedHashSet(block.uses)
                 liveIn.addAll(liveOut.filter { it !in block.defs })
                 if (liveOut != block.liveOut || liveIn != block.liveIn) {
                     block.liveOut = liveOut
