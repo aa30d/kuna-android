@@ -13,3 +13,6 @@ local.properties
 /app/build
 /preview/.arena
 image-search/
+
+# The Rust core is downloaded by CI (see .github/workflows/android.yml).
+app/src/main/jniLibs/

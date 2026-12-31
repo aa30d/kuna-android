@@ -9,14 +9,22 @@ is modelled on the WASM build at [decompile.run](https://decompile.run): dark ed
 ground, a function rail, a C pane where every line knows the assembly it came from, and
 double-click renaming.
 
-Two things live in this repo:
+Three things live in this repo:
 
 1. **The app** — Kotlin + Jetpack Compose, `app/`. A decompilation workbench that runs
    entirely on device.
-2. **The engine** — `app/src/main/java/org/noelo/kuna/engine/`, a Kotlin implementation of
-   Kuna's phase architecture (P0–P9): loaders for ELF/PE/Mach-O, decoders for x86-64 and
-   AArch64, a statement IR, dataflow, type/variable recovery, CFG structuring and a C
-   printer with a line → instruction map.
+2. **The Rust core** — Kuna's own release build. CI downloads the pinned upstream
+   `linux-arm64-musl` binary (`v1.1025`) and ships it inside the APK as
+   `jniLibs/arm64-v8a/libkuna_core.so`. Android extracts native libraries into
+   `nativeLibraryDir`, which is the one app-visible path that still allows `execve`, so the
+   engine runs as a real process and the app talks to it through its CLI
+   (`kuna functions`, `kuna decompile`, `kuna disassemble`). Because the core analyses from
+   disk and returns one function at a time, a 60 MB input never enters the JVM heap.
+3. **The Kotlin engine** — `app/src/main/java/org/noelo/kuna/engine/`, a Kotlin
+   implementation of Kuna's phase architecture (P0–P9), used as the fallback on ABIs the
+   core is not packaged for and as the source of the assembly and CFG views: loaders for
+   ELF/PE/Mach-O, decoders for x86-64 and AArch64, a statement IR, dataflow, type/variable
+   recovery, CFG structuring and a C printer with a line → instruction map.
 
 There is also **`preview/`**, a browser mock of the same UI (same tokens, same
 interactions) so the design can be looked at without an Android build.
@@ -44,11 +52,11 @@ a release tag; build from source if you need to trust the binary.
 
 ## What this is — and what it is not
 
-This is a **port of Kuna's design and phase model to Android**, not a port of the Rust
-decompiler binary. Kuna is a large Rust workspace; shipping it to Android would mean a
-cross-compiled `cdylib` + JNI + a native toolchain, which is a different project.
+On an `arm64-v8a` device the workbench is driven by the Rust core; the Kotlin engine below
+is what runs on other ABIs (`x86_64` emulators, `armeabi-v7a`), where it also supplies the
+assembly and control-flow views.
 
-What runs here, in Kotlin, on the phone:
+What the Kotlin engine implements, on the phone:
 
 | Phase | Implemented in | What it does |
 |---|---|---|

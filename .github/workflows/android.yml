@@ -48,6 +48,58 @@ jobs:
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
 
+      # The engine is Noelo-Lab/kuna's own Rust build. It ships inside the APK as
+      # jniLibs/arm64-v8a/libkuna_core.so: Android extracts native libraries into
+      # nativeLibraryDir, the one app-visible path the kernel still allows execve on, so the
+      # decompiler runs as a real process instead of being re-implemented in Kotlin.
+      - name: Fetch the Rust core
+        env:
+          KUNA_CORE_VERSION: v1.1025
+        run: |
+          set -euo pipefail
+          work="$RUNNER_TEMP/kuna-core"
+          mkdir -p "$work"
+          base="${{ github.server_url }}/Noelo-Lab/kuna/releases/download/$KUNA_CORE_VERSION"
+          fetch() {
+            local asset="$1" out="$2"
+            curl -fsSL --retry 3 -o "$out" "$base/$asset"
+            tar xzf "$out" -C "$work"
+          }
+          fetch "kuna-$KUNA_CORE_VERSION-linux-x86_64.tar.gz" "$work/host.tgz"
+          mv "$work/kuna" "$work/kuna-host"
+          fetch "kuna-$KUNA_CORE_VERSION-linux-arm64-musl.tar.gz" "$work/device.tgz"
+          mv "$work/kuna" "$work/kuna-arm64"
+          chmod +x "$work/kuna-host" "$work/kuna-arm64"
+          file "$work/kuna-host" "$work/kuna-arm64"
+          # A smoke test of the exact command lines the app runs, on the bundled sample. The
+          # output is posted to the pull request so the parsers can be checked against it.
+          sample=app/src/main/assets/sample/sample.elf
+          {
+            echo "version: $("$work/kuna-host" --version 2>&1 | head -n 1)"
+            echo
+            echo "\$ kuna functions sample.elf"
+            "$work/kuna-host" functions "$sample" | head -n 20
+            echo
+            entry=$(("$work/kuna-host" functions "$sample" | head -n 1 | cut -f1))
+            echo "\$ kuna decompile sample.elf $entry --addr"
+            "$work/kuna-host" decompile "$sample" "$entry" --addr | head -n 40
+          } > "$RUNNER_TEMP/core-smoke.txt" 2>&1 || echo "smoke test failed" >> "$RUNNER_TEMP/core-smoke.txt"
+          cat "$RUNNER_TEMP/core-smoke.txt"
+          # The arm64 build is the one that runs on a phone; prove it starts even though this
+          # runner cannot execute it natively.
+          sudo apt-get update -qq > /dev/null 2>&1 || true
+          sudo apt-get install -y -qq qemu-user-static > /dev/null 2>&1 || true
+          if command -v qemu-aarch64-static > /dev/null; then
+            echo "arm64: $(qemu-aarch64-static "$work/kuna-arm64" --version 2>&1 | head -n 1)" \
+              | tee -a "$RUNNER_TEMP/core-smoke.txt"
+          else
+            echo "arm64: qemu not available, skipping the cross-arch start test" \
+              | tee -a "$RUNNER_TEMP/core-smoke.txt"
+          fi
+          mkdir -p app/src/main/jniLibs/arm64-v8a
+          cp "$work/kuna-arm64" app/src/main/jniLibs/arm64-v8a/libkuna_core.so
+          ls -l app/src/main/jniLibs/arm64-v8a/
+
       - name: Assemble debug APK
         run: |
           set -o pipefail
@@ -124,8 +176,13 @@ jobs:
           marker="<!-- kuna-analysis-dump -->"
           pr=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
           [ -n "$pr" ] || exit 0
-          body=$(printf '%s\n### Decompiled `sample.elf` at `%s`\n\n```\n%s\n```\n' \
-            "$marker" "${GITHUB_SHA:0:8}" "$(head -n 100 app/build/diag.txt)")
+          core="$RUNNER_TEMP/core-smoke.txt"
+          core_block=""
+          if [ -f "$core" ]; then
+            core_block=$(printf '\n### Rust core on `sample.elf`\n\n```\n%s\n```\n' "$(head -n 60 "$core")")
+          fi
+          body=$(printf '%s\n### Decompiled `sample.elf` at `%s`\n\n```\n%s\n```\n%s' \
+            "$marker" "${GITHUB_SHA:0:8}" "$(head -n 100 app/build/diag.txt)" "$core_block")
           cid=$(gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" --paginate \
             --jq ".[] | select(.body | startswith(\"$marker\")) | .id" | head -n 1)
           if [ -n "$cid" ]; then

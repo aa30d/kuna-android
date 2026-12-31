@@ -15,10 +15,27 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltip
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TooltipBox
+import androidx.compose.material3.TooltipDefaults
+import androidx.compose.material3.rememberTooltipState
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.style.TextDirection
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -250,3 +267,91 @@ fun EmptyHint(text: String, modifier: Modifier = Modifier) {
 
 @Composable
 fun VSpace(dp: Int) = Spacer(Modifier.height(dp.dp))
+
+/**
+ * Text that must read left-to-right whatever the device language is: code, assembly and hex.
+ * On an RTL phone the ambient layout direction flips the token order inside a row, which turns
+ * `mov rax, [rbp-8]` into `[rbp-8] ,rax mov` and reverses addresses.
+ */
+val LtrCodeStyle = androidx.compose.ui.text.TextStyle(
+    fontFamily = FontFamily.Monospace,
+    textDirection = TextDirection.Ltr,
+)
+
+@Composable
+fun LtrContent(content: @Composable () -> Unit) {
+    CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr, content = content)
+}
+
+/**
+ * An icon button whose label is available to a screen reader and, on a long press, on screen.
+ * Every icon in the app goes through this so nothing is an unlabelled glyph.
+ *
+ * `TooltipBox` turns a long press on its anchor into the tooltip, which is exactly the
+ * behaviour a phone user expects when an icon is not self-explanatory.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LabelledIconButton(
+    icon: ImageVector,
+    label: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    tint: Color = LocalKunaColors.current.textDim,
+) {
+    val tooltip = rememberTooltipState()
+    TooltipBox(
+        positionProvider = TooltipDefaults.rememberPlainTooltipPositionProvider(),
+        tooltip = { PlainTooltip { Text(label) } },
+        state = tooltip,
+        modifier = modifier,
+    ) {
+        IconButton(
+            onClick = onClick,
+            modifier = Modifier.semantics { contentDescription = label },
+        ) {
+            Icon(icon, contentDescription = null, tint = tint)
+        }
+    }
+}
+
+/**
+ * An error that can be copied: selectable text plus a copy button, so a failure can be pasted
+ * into a bug report instead of read across from the phone.
+ */
+@Composable
+fun CopyableMessage(
+    text: String,
+    modifier: Modifier = Modifier,
+    color: Color = LocalKunaColors.current.accent,
+    onCopied: () -> Unit = {},
+) {
+    val clipboard = LocalClipboardManager.current
+    val colors = LocalKunaColors.current
+    Column(modifier) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            SelectionContainer(Modifier.weight(1f)) {
+                LtrContent {
+                    Text(
+                        text = text,
+                        color = color,
+                        fontFamily = FontFamily.Monospace,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                    )
+                }
+            }
+            IconButton(onClick = {
+                clipboard.setText(AnnotatedString(text))
+                onCopied()
+            }) {
+                Icon(
+                    Icons.Filled.ContentCopy,
+                    contentDescription = "copy message",
+                    tint = colors.textDim,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}

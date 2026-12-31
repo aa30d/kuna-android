@@ -26,6 +26,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.noelo.kuna.ui.theme.LocalKunaColors
@@ -50,12 +51,16 @@ fun CodePane(
     val lines = remember(text) { text.split('\n').let { if (it.size > maxLines) it.take(maxLines) else it } }
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
+    // Force left-to-right: on an RTL phone the ambient direction would reverse the token
+    // order of every line and move the line numbers to the wrong edge.
     val codeStyle = TextStyle(
         fontFamily = FontFamily.Monospace,
         fontSize = 12.5.sp,
         lineHeight = 19.sp,
+        textDirection = TextDirection.Ltr,
     )
 
+    LtrContent {
     Box(modifier.fillMaxSize().background(colors.panel)) {
         Column(
             Modifier
@@ -81,6 +86,7 @@ fun CodePane(
                 }
             }
         }
+    }
     }
 }
 
@@ -164,10 +170,16 @@ fun AsmPane(
     emptyText: String = "select a line to see the assembly it becomes",
 ) {
     val colors = LocalKunaColors.current
-    val style = TextStyle(fontFamily = FontFamily.Monospace, fontSize = 12.sp, lineHeight = 18.sp)
+    val style = TextStyle(
+        fontFamily = FontFamily.Monospace,
+        fontSize = 12.sp,
+        lineHeight = 18.sp,
+        textDirection = TextDirection.Ltr,
+    )
     val vertical = rememberScrollState()
     val horizontal = rememberScrollState()
 
+    LtrContent {
     Box(modifier.fillMaxSize().background(colors.panel)) {
         if (rows.isEmpty()) {
             EmptyHint(emptyText)
@@ -203,6 +215,7 @@ fun AsmPane(
                 }
             }
         }
+    }
     }
 }
 

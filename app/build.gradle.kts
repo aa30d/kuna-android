@@ -46,6 +46,9 @@ android {
 
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
+        // The Rust core is exec'd straight out of nativeLibraryDir, which only works when
+        // the library is extracted at install time instead of being mapped from the APK.
+        jniLibs.useLegacyPackaging = true
     }
 
     testOptions {

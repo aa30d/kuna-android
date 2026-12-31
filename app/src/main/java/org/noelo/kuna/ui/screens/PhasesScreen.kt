@@ -34,6 +34,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import org.noelo.kuna.ui.KunaUiState
 import org.noelo.kuna.ui.components.KunaChip
+import org.noelo.kuna.ui.components.LabelledIconButton
 import org.noelo.kuna.ui.components.Panel
 import org.noelo.kuna.ui.components.SectionLabel
 import org.noelo.kuna.ui.components.StatTile
@@ -52,18 +53,17 @@ fun PhasesScreen(state: KunaUiState, onBack: () -> Unit) {
             Modifier.fillMaxWidth().background(colors.panel).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "back", tint = colors.textDim)
-            }
-            Column {
-                Text("phase model", color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-                Text(
-                    "P0–P9 · ordered phases, P0 is orthogonal",
-                    color = colors.textFaint,
-                    fontFamily = FontFamily.Monospace,
-                    fontSize = 10.sp,
-                )
-            }
+            LabelledIconButton(
+                icon = Icons.Filled.ArrowBack,
+                label = "back",
+                onClick = onBack,
+            )
+            Text(
+                "phases",
+                color = colors.text,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Medium,
+            )
         }
         HorizontalDivider(color = colors.border)
 
@@ -81,8 +81,7 @@ fun PhasesScreen(state: KunaUiState, onBack: () -> Unit) {
                 } else {
                     Panel {
                         Text(
-                            "No program loaded yet. Open a binary from the home screen to see each " +
-                                "phase's timing, artifact and diagnostics here.",
+                            "no program loaded",
                             color = colors.textDim,
                             fontSize = 12.sp,
                         )

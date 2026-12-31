@@ -30,6 +30,7 @@ import org.noelo.kuna.engine.OptionSet
 import org.noelo.kuna.engine.OptionTier
 import org.noelo.kuna.ui.KunaUiState
 import org.noelo.kuna.ui.components.KunaChip
+import org.noelo.kuna.ui.components.LabelledIconButton
 import org.noelo.kuna.ui.components.Panel
 import org.noelo.kuna.ui.components.SectionLabel
 import org.noelo.kuna.ui.components.SegmentRow
@@ -49,9 +50,11 @@ fun OptionsScreen(
             Modifier.fillMaxWidth().background(colors.panel).padding(4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "back", tint = colors.textDim)
-            }
+            LabelledIconButton(
+                icon = Icons.Filled.ArrowBack,
+                label = "back",
+                onClick = onBack,
+            )
             Column(Modifier.weight(1f)) {
                 Text("option catalog", color = colors.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
                 Text(

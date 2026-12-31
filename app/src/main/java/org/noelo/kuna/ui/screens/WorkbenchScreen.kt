@@ -52,6 +52,9 @@ import org.noelo.kuna.ui.KunaUiState
 import org.noelo.kuna.ui.WorkbenchViewModel
 import org.noelo.kuna.ui.WorkspaceTab
 import org.noelo.kuna.ui.components.AsmPane
+import org.noelo.kuna.ui.components.CopyableMessage
+import org.noelo.kuna.ui.components.LabelledIconButton
+import org.noelo.kuna.ui.components.Panel
 import org.noelo.kuna.ui.components.AsmRow
 import org.noelo.kuna.ui.components.CodePane
 import org.noelo.kuna.ui.components.EmptyHint
@@ -72,9 +75,9 @@ fun WorkbenchScreen(
     val functionAddress = state.selectedFunction
     val function = functionAddress?.let { program?.function(it) }
 
-    val codeText = remember(state.revision, functionAddress) {
-        functionAddress?.let { program?.text(it) } ?: ""
-    }
+    // The view model owns the C text: the rust core produces it function by function and the
+    // kotlin engine renders it from the IR, so the screen does not care which one answered.
+    val codeText = state.codeText
     val allAsm = remember(state.revision, functionAddress) {
         functionAddress?.let { addr ->
             program?.disassembly(addr)?.map { insn ->
@@ -120,6 +123,18 @@ fun WorkbenchScreen(
         if (state.analyzing) {
             AnalysisStrip(state.progress, state.progressLabel)
         }
+        state.error?.let { message ->
+            Panel(
+                modifier = Modifier.fillMaxWidth().padding(8.dp),
+                border = colors.accentDim,
+            ) {
+                CopyableMessage(
+                    text = message,
+                    modifier = Modifier.fillMaxWidth(),
+                    onCopied = { vm.setMessage("error copied") },
+                )
+            }
+        }
         HorizontalDivider(color = colors.border)
 
         BoxWithConstraints(Modifier.weight(1f)) {
@@ -138,6 +153,7 @@ fun WorkbenchScreen(
                 Column(Modifier.weight(1f).fillMaxHeight()) {
                     TabStrip(
                         tab = state.tab,
+                        available = if (program == null) listOf(WorkspaceTab.SOURCE) else WorkspaceTab.entries,
                         onSelect = { vm.setTab(it) },
                         sideBySide = state.sideBySide,
                         wide = wide,
@@ -148,7 +164,7 @@ fun WorkbenchScreen(
                     Box(Modifier.weight(1f)) {
                         when (state.tab) {
                             WorkspaceTab.SOURCE -> {
-                                if (wide && state.sideBySide) {
+                                if (wide && state.sideBySide && program != null) {
                                     Row(Modifier.fillMaxSize()) {
                                         CodePane(
                                             text = codeText,
@@ -256,7 +272,7 @@ private fun AnalysisStrip(progress: Float, label: String) {
     val colors = LocalKunaColors.current
     Column(Modifier.fillMaxWidth().background(colors.panelAlt).padding(horizontal = 14.dp, vertical = 8.dp)) {
         Text(
-            text = if (label.isEmpty()) "analysing…" else "analysing · $label",
+            text = if (label.isEmpty()) "analysing…" else label,
             color = colors.textDim,
             fontFamily = FontFamily.Monospace,
             fontSize = 10.5.sp,
@@ -295,9 +311,11 @@ private fun WorkbenchTopBar(
             Modifier.fillMaxWidth().padding(horizontal = 6.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.Filled.ArrowBack, contentDescription = "back", tint = colors.textDim)
-            }
+            LabelledIconButton(
+                icon = Icons.Filled.ArrowBack,
+                label = "back to home",
+                onClick = onBack,
+            )
             Column(Modifier.weight(1f)) {
                 Text(
                     text = functionName,
@@ -326,25 +344,34 @@ private fun WorkbenchTopBar(
                     }
                 }
             }
-            IconButton(onClick = onOpenFunctions) {
-                Icon(Icons.Filled.List, contentDescription = "functions", tint = colors.textDim)
-            }
-            IconButton(onClick = onOpenSymbols) {
-                Icon(Icons.Filled.Search, contentDescription = "symbols", tint = colors.textDim)
-            }
-            IconButton(onClick = onToggleSplit) {
-                Icon(
-                    Icons.Filled.Code,
-                    contentDescription = "side by side",
+            LabelledIconButton(
+                icon = Icons.Filled.List,
+                label = "function list",
+                onClick = onOpenFunctions,
+            )
+            LabelledIconButton(
+                icon = Icons.Filled.Search,
+                label = "search symbols",
+                onClick = onOpenSymbols,
+            )
+            if (state.program != null) {
+                LabelledIconButton(
+                    icon = Icons.Filled.Code,
+                    label = if (state.sideBySide) "single view" else "source and assembly",
+                    onClick = onToggleSplit,
                     tint = if (state.sideBySide) colors.accent else colors.textDim,
                 )
             }
-            IconButton(onClick = onOpenPhases) {
-                Icon(Icons.Filled.Memory, contentDescription = "phases", tint = colors.textDim)
-            }
-            IconButton(onClick = onOpenOptions) {
-                Icon(Icons.Filled.Tune, contentDescription = "options", tint = colors.textDim)
-            }
+            LabelledIconButton(
+                icon = Icons.Filled.Memory,
+                label = "engine phases",
+                onClick = onOpenPhases,
+            )
+            LabelledIconButton(
+                icon = Icons.Filled.Tune,
+                label = "options",
+                onClick = onOpenOptions,
+            )
         }
     }
 }
@@ -352,6 +379,7 @@ private fun WorkbenchTopBar(
 @Composable
 private fun TabStrip(
     tab: WorkspaceTab,
+    available: List<WorkspaceTab>,
     onSelect: (WorkspaceTab) -> Unit,
     sideBySide: Boolean,
     wide: Boolean,
@@ -363,7 +391,7 @@ private fun TabStrip(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
-        for (value in WorkspaceTab.entries) {
+        for (value in available) {
             val selected = value == tab
             Box(
                 Modifier
@@ -383,14 +411,7 @@ private fun TabStrip(
             }
         }
         Spacer(Modifier.weight(1f))
-        if (wide) {
-            Text(
-                text = if (sideBySide) "source | asm" else "single view",
-                color = colors.textFaint,
-                fontFamily = FontFamily.Monospace,
-                fontSize = 10.sp,
-            )
-            Spacer(Modifier.width(8.dp))
+        if (wide && available.size > 1) {
             IconPill(
                 icon = Icons.Filled.Code,
                 label = if (sideBySide) "split" else "tabs",
@@ -527,7 +548,7 @@ private fun StatusStrip(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            text = "line ${state.selectedLine + 1}/$lineCount",
+            text = if (state.coreLabel.isEmpty()) "" else state.coreLabel,
             color = colors.textFaint,
             fontFamily = FontFamily.Monospace,
             fontSize = 10.sp,
@@ -540,18 +561,12 @@ private fun StatusStrip(
             fontSize = 10.sp,
         )
         Spacer(Modifier.weight(1f))
-        Text(
-            text = functionStats,
-            color = colors.textFaint,
-            fontFamily = FontFamily.Monospace,
-            fontSize = 10.sp,
-        )
-        Spacer(Modifier.width(10.dp))
-        TextButton(onClick = { }) {
+        if (functionStats.isNotEmpty()) {
             Text(
-                "tap a line · double-tap a name",
+                text = functionStats,
                 color = colors.textFaint,
-                fontSize = 9.5.sp,
+                fontFamily = FontFamily.Monospace,
+                fontSize = 10.sp,
             )
         }
     }
