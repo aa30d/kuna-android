@@ -44,6 +44,12 @@ class DiagnosticsTest {
                     "params=${func.params.joinToString(",") { it.name }}",
             )
             for (block in func.blocks) {
+                if (summary.name == "_start") {
+                    report.appendLine(
+                        "   liveness b${block.id} uses=${block.uses} defs=${block.defs} " +
+                            "liveOut=${block.liveOut}",
+                    )
+                }
                 report.appendLine(
                     "   b${block.id} 0x${block.start.toString(16)}..0x${block.end.toString(16)} " +
                         "succ=${block.successors} pred=${block.predecessors} " +
