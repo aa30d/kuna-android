@@ -128,7 +128,7 @@ class DecoderTest {
 
     @Test
     fun `disassembler refuses unmapped or non-executable addresses`() {
-        val img = image(byteArrayOf(0x90, 0x90, 0x90.toByte()), Arch.X86_64)
+        val img = image(ByteArray(3) { 0x90.toByte() }, Arch.X86_64)
         val disasm = Disassembler(img)
         assertEquals(3, disasm.decodeRange(0, 10).size)
         assertTrue(disasm.decodeAt(0x9000) == null)
