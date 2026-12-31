@@ -1,0 +1,18 @@
+*.iml
+.gradle
+/local.properties
+/.idea
+.DS_Store
+/build
+/captures
+.externalNativeBuild
+.cxx
+local.properties
+*.apk
+*.aab
+/app/build
+/preview/.arena
+image-search/
+
+# The Rust core is downloaded by CI (see .github/workflows/android.yml).
+app/src/main/jniLibs/
