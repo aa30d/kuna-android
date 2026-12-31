@@ -8,20 +8,25 @@ on:
 
 permissions:
   contents: write
+  pull-requests: write
 
 concurrency:
   group: android-${{ github.ref }}
   cancel-in-progress: false
+
+env:
+  GRADLE_OPTS: -Dorg.gradle.daemon=false
+  BUILD_LOG: ${{ github.workspace }}/build.log
 
 jobs:
   build:
     name: Build debug APK
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -31,22 +36,30 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Install platform and build tools
+      # ubuntu-latest ships an Android SDK at $ANDROID_HOME; only top up what is missing so
+      # the step cannot fail on an already-provisioned image.
+      - name: Android SDK
         run: |
-          yes | sdkmanager --licenses > /dev/null || true
-          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+          set -x
+          echo "ANDROID_HOME=${ANDROID_HOME:-unset}"
+          echo "ANDROID_SDK_ROOT=${ANDROID_SDK_ROOT:-unset}"
+          sdkmanager --version || true
+          ls "$ANDROID_HOME/platforms" 2>/dev/null || true
+          yes | sdkmanager --licenses > /dev/null 2>&1 || true
+          sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
 
       # The Kotlin in this repo is compiled here for the first time, so the test run is
-      # reported but does not gate the APK — see the job summary for failures.
+      # reported but does not gate the APK.
       - name: Unit tests
         continue-on-error: true
-        run: gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$BUILD_LOG"
 
       - name: Assemble debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace --console=plain
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$BUILD_LOG"
 
       - name: Report APK
         id: apk
@@ -71,8 +84,8 @@ jobs:
           if-no-files-found: error
           retention-days: 90
 
-      # A release asset is directly downloadable without a GitHub login, which is what makes
-      # the APK link usable from a phone. Pull requests only get the artifact.
+      # A release asset downloads without a GitHub login, which is what makes the APK link
+      # usable from a phone. Pull requests only get the artifact.
       - name: Publish APK release
         if: github.event_name != 'pull_request'
         env:
@@ -91,3 +104,28 @@ jobs:
             echo ""
             echo "- direct download: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/app-debug.apk"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      # Workflow logs live in blob storage this runner cannot always be read back from, so a
+      # failure is echoed to the pull request where it stays readable.
+      - name: Post failure log
+        if: failure()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -f "$BUILD_LOG" ] || exit 0
+          pr=$(gh pr list --head "${{ github.ref_name }}" --state open --json number --jq '.[0].number')
+          {
+            echo "CI build failed on \`${{ github.sha }}\` (run ${{ github.run_number }})."
+            echo ""
+            echo '```'
+            grep -E "^(e:|w: .*(error|Unresolved)|FAILURE|> Task .*FAILED|.*error: )" "$BUILD_LOG" | head -n 40
+            echo '...'
+            tail -n 60 "$BUILD_LOG"
+            echo '```'
+          } > /tmp/comment.md
+          if [ -n "$pr" ]; then
+            gh pr comment "$pr" --body-file /tmp/comment.md
+          else
+            gh issue comment "${{ github.run_number }}" --body-file /tmp/comment.md || true
+          fi
