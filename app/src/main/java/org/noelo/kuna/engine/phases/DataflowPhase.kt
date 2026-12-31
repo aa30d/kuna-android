@@ -27,7 +27,7 @@ class DataflowPhase : Phase {
         for (func in state.functions.values) {
             val liveKeys = HashSet<String>()
             for (block in func.blocks) {
-                for (stmt in block.stmts) collectKeys(stmt, liveKeys)
+                for (stmt in block.stmts) collectReadKeys(stmt, liveKeys)
             }
             for (param in func.params) liveKeys.add(param.key)
 
@@ -229,6 +229,25 @@ class DataflowPhase : Phase {
             out.add(stmt)
         }
         return out
+    }
+
+    /**
+     * Keys the statement *reads*. Definitions are deliberately excluded: a register that is
+     * only ever written never needs its spill, which is what removes the `v4 = v3;` noise the
+     * lifter emits when it materialises a value at the end of a block.
+     */
+    private fun collectReadKeys(stmt: Stmt, into: MutableSet<String>) {
+        when (stmt) {
+            is Stmt.Assign -> ExprUtil.keysUsed(stmt.src, into)
+            is Stmt.Store -> {
+                ExprUtil.keysUsed(stmt.ptr, into)
+                ExprUtil.keysUsed(stmt.value, into)
+            }
+            is Stmt.CallStmt -> stmt.call.args.forEach { ExprUtil.keysUsed(it, into) }
+            is Stmt.Branch -> ExprUtil.keysUsed(stmt.condition, into)
+            is Stmt.Return -> ExprUtil.keysUsed(stmt.value, into)
+            is Stmt.Unsupported -> Unit
+        }
     }
 
     private fun collectKeys(stmt: Stmt, into: MutableSet<String>) {

@@ -114,6 +114,8 @@ object ExprUtil {
         }
         if (e.op == BinOp.SUB && l == r) return Expr.Const(0, e.size)
         if (e.op == BinOp.XOR && l == r) return Expr.Const(0, e.size)
+        // `test al, al` lifts to `al & al`; the mask is the value.
+        if ((e.op == BinOp.AND || e.op == BinOp.OR) && l == r) return l
         return null
     }
 

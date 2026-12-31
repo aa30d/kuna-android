@@ -126,6 +126,20 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
         return Rm(regField, false, null, mem, size)
     }
 
+    /**
+     * imm32 in the instruction forms that only ever carry four bytes, whatever the operand
+     * size: `mov r/m64, imm32`, `add r/m64, imm32`, `test r/m64, imm32`, `imul r, r/m, imm32`.
+     * Reading eight bytes there swallowed the next instruction.
+     */
+    private fun immFor32(size: Int): Operand.Imm {
+        val v = when (size) {
+            1 -> d.s8().toLong()
+            2 -> d.u16().toLong()
+            else -> d.s32().toLong()
+        }
+        return Operand.Imm(v)
+    }
+
     private fun immFor(size: Int): Operand.Imm {
         val v = when (size) {
             1 -> d.s8().toLong()
@@ -204,7 +218,7 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
                     emit(alu, listOf(Operand.Reg(regName(r.regField, valSize), valSize), r.operand()))
                 }
                 4 -> emit(alu, listOf(Operand.Reg("al", 1), Operand.Imm(d.s8().toLong())))
-                else -> emit(alu, listOf(Operand.Reg(regName(0, valSize), valSize), immFor(valSize)))
+                else -> emit(alu, listOf(Operand.Reg(regName(0, valSize), valSize), immFor32(valSize)))
             }
             return finish(addr, mnemonic, operands, flow, target, condition)
         }
@@ -222,7 +236,7 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
             0x6A -> emit("push", listOf(Operand.Imm(d.s8().toLong())))
             0x69 -> {
                 val r = readModrm(valSize)
-                emit("imul", listOf(Operand.Reg(regName(r.regField, valSize), valSize), r.operand(), immFor(valSize)))
+                emit("imul", listOf(Operand.Reg(regName(r.regField, valSize), valSize), r.operand(), immFor32(valSize)))
             }
             0x6B -> {
                 val r = readModrm(valSize)
@@ -245,7 +259,7 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
             0x80, 0x81, 0x83 -> {
                 val size = if (op == 0x80) 1 else valSize
                 val r = readModrm(size)
-                val imm = if (op == 0x81) immFor(valSize) else Operand.Imm(d.s8().toLong())
+                val imm = if (op == 0x81) immFor32(valSize) else Operand.Imm(d.s8().toLong())
                 emit(aluNames[r.regField and 7], listOf(r.operand(), imm))
             }
             0x84, 0x85 -> {
@@ -281,7 +295,7 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
             0x9E -> emit("sahf", emptyList())
             0x9F -> emit("lahf", emptyList())
             0xA8 -> emit("test", listOf(Operand.Reg("al", 1), Operand.Imm(d.s8().toLong())))
-            0xA9 -> emit("test", listOf(Operand.Reg(regName(0, valSize), valSize), immFor(valSize)))
+            0xA9 -> emit("test", listOf(Operand.Reg(regName(0, valSize), valSize), immFor32(valSize)))
             0xA4 -> emit("movsb", emptyList())
             0xA5 -> emit(if (is64) "movsq" else "movsd", emptyList())
             0xAA -> emit("stosb", emptyList())
@@ -310,7 +324,7 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
             0xC6, 0xC7 -> {
                 val size = if (op == 0xC6) 1 else valSize
                 val r = readModrm(size)
-                val imm = if (size == 1) Operand.Imm(d.s8().toLong()) else immFor(valSize)
+                val imm = if (size == 1) Operand.Imm(d.s8().toLong()) else immFor32(valSize)
                 emit("mov", listOf(r.operand(), imm))
             }
             0xC2 -> emit("ret", listOf(Operand.Imm(d.u16().toLong())), FlowKind.RETURN)
@@ -369,7 +383,7 @@ class X86Decoder(private val image: BinaryImage, private val arch: Arch) {
                 val size = if (op == 0xF6) 1 else valSize
                 val r = readModrm(size)
                 when (r.regField and 7) {
-                    0, 1 -> emit("test", listOf(r.operand(), if (size == 1) Operand.Imm(d.s8().toLong()) else immFor(valSize)))
+                    0, 1 -> emit("test", listOf(r.operand(), if (size == 1) Operand.Imm(d.s8().toLong()) else immFor32(valSize)))
                     2 -> emit("not", listOf(r.operand()))
                     3 -> emit("neg", listOf(r.operand()))
                     4 -> emit("mul", listOf(r.operand()))

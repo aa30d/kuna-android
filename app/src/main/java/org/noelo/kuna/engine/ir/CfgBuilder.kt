@@ -74,7 +74,9 @@ object CfgBuilder {
                     last.target?.let { t -> blockFor(t)?.let { block.addSuccessor(it.id) } }
                     blockFor(addr)?.let { block.addSuccessor(it.id) }
                 }
-                FlowKind.FALLTHROUGH -> {
+                // A call returns, so execution continues at the next instruction. Leaving
+                // this out truncated every function at its first call.
+                FlowKind.FALLTHROUGH, FlowKind.CALL, FlowKind.INTERRUPT -> {
                     blockFor(addr)?.let { block.addSuccessor(it.id) }
                 }
                 else -> {}
