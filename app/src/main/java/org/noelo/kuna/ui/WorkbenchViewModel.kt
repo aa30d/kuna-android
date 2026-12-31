@@ -573,7 +573,13 @@ class WorkbenchViewModel : ViewModel() {
         }
         _state.update { it.copy(analyzing = true, progressLabel = "rust core · recovering variables") }
         viewModelScope.launch {
-            val outcome = withContext(Dispatchers.IO) { runCatching { session.variables(address) } }
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    session.variables(address).map { entry ->
+                        StackRow(entry.name, entry.type, entry.location, entry.kind)
+                    }
+                }
+            }
             outcome.onSuccess { rows ->
                 _state.update {
                     it.copy(stackRows = rows, analyzing = false, progressLabel = "")

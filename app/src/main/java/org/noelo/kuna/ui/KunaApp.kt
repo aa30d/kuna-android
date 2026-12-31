@@ -59,7 +59,6 @@ fun KunaApp(vm: WorkbenchViewModel = viewModel()) {
                     state = state,
                     onOpenFile = { openDocument.launch(arrayOf("*/*")) },
                     onLoadSample = { vm.openSample(context) },
-                    onOpenOptions = { vm.setScreen(AppScreen.OPTIONS) },
                     onOpenRecent = { vm.selectFunction(it); vm.setScreen(AppScreen.WORKBENCH) },
                 )
 
