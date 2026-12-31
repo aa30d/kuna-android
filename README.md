@@ -26,6 +26,19 @@ Three things live in this repo:
    ELF/PE/Mach-O, decoders for x86-64 and AArch64, a statement IR, dataflow, type/variable
    recovery, CFG structuring and a C printer with a line → instruction map.
 
+### Which engine runs
+
+| Device | Decompilation | Assembly / CFG views |
+|---|---|---|
+| `arm64-v8a` (every current phone) | the Rust core, out of process | not available |
+| other ABIs | the Kotlin engine, in process (files ≤ 24 MiB) | available |
+
+CI proves three things about the core on every push: the upstream binary runs (its
+`functions`, `decompile` and `disassemble` output for `sample.elf` is posted to the pull
+request), the `aarch64` build is what gets packaged, and `libkuna_core.so` is really inside
+the APK. What CI cannot prove is that a phone lets the process start; if it does not, the app
+says so in a copyable error and falls back to the Kotlin engine.
+
 There is also **`preview/`**, a browser mock of the same UI (same tokens, same
 interactions) so the design can be looked at without an Android build.
 
@@ -37,7 +50,8 @@ asset, so this link always points at the newest build:
 
 **https://github.com/aa30d/kuna-android/releases/latest/download/app-debug.apk**
 
-Debug-signed, `minSdk` 26, no GitHub login needed. On a phone, open the link and tap
+Debug-signed, `minSdk` 26, no GitHub login needed. The APK is ~51 MiB because it carries the
+Rust core (66 MiB of static `aarch64` binary, deflated). On a phone, open the link and tap
 install; on a desktop:
 
 ```
