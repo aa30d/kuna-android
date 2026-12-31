@@ -48,14 +48,6 @@ jobs:
           yes | sdkmanager --licenses > /dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "platforms;android-35" "build-tools;35.0.0" || true
 
-      # The Kotlin in this repo is compiled here for the first time, so the test run is
-      # reported but does not gate the APK.
-      - name: Unit tests
-        continue-on-error: true
-        run: |
-          set -o pipefail
-          gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$BUILD_LOG"
-
       - name: Assemble debug APK
         run: |
           set -o pipefail
@@ -104,6 +96,11 @@ jobs:
             echo ""
             echo "- direct download: ${{ github.server_url }}/${{ github.repository }}/releases/download/$tag/app-debug.apk"
           } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Unit tests
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --no-daemon --stacktrace --console=plain 2>&1 | tee -a "$BUILD_LOG"
 
       # Workflow logs live in blob storage this runner cannot always be read back from, so a
       # failure is echoed to the pull request where it stays readable.

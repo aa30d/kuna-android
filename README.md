@@ -1,5 +1,8 @@
 # Kuna for Android
 
+[![android](https://github.com/aa30d/kuna-android/actions/workflows/android.yml/badge.svg)](https://github.com/aa30d/kuna-android/actions/workflows/android.yml)
+[![latest APK](https://img.shields.io/github/v/release/aa30d/kuna-android?label=download%20APK&color=f2555a)](https://github.com/aa30d/kuna-android/releases/latest)
+
 A native Android app for [Noelo-Lab/kuna](https://github.com/Noelo-Lab/kuna), the
 agent-optimized decompiler from the Noelo Lab at the University of Georgia. The workbench
 is modelled on the WASM build at [decompile.run](https://decompile.run): dark editor
@@ -17,6 +20,21 @@ Two things live in this repo:
 
 There is also **`preview/`**, a browser mock of the same UI (same tokens, same
 interactions) so the design can be looked at without an Android build.
+
+
+## Install
+
+Every push is built by CI and published as a release, so the newest APK is always at
+**[releases/latest](https://github.com/aa30d/kuna-android/releases/latest)** — the asset is
+`app-debug.apk`, debug-signed, `minSdk` 26, no login needed:
+
+```
+adb install -r app-debug.apk
+```
+
+Each workflow run also uploads the same file as the **kuna-debug-apk** artifact
+(`Actions → android → run → Artifacts`). Builds are debug-signed and not reproducible from
+a release tag; build from source if you need to trust the binary.
 
 ---
 
