@@ -137,6 +137,17 @@ jobs:
             echo "- artifact: **kuna-debug-apk** on this run"
           } >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Verify the rust core is packaged
+        run: |
+          apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          listing=$(unzip -l "$apk" | grep -E 'lib/' || true)
+          { echo; echo "apk lib/ entries:"; echo "$listing"; } >> "$RUNNER_TEMP/core-smoke.txt"
+          echo "$listing"
+          unzip -l "$apk" | grep -q 'libkuna_core.so' || {
+            echo "::error::libkuna_core.so did not make it into the APK"
+            exit 1
+          }
+
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
@@ -191,7 +202,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           marker="<!-- kuna-analysis-dump -->"
-          pr=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.state == "open") | .number] | first // empty' 2>/dev/null || true)
+          [ -n "$pr" ] || pr=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number')
           [ -n "$pr" ] || exit 0
           core="$RUNNER_TEMP/core-smoke.txt"
           core_block=""
@@ -219,7 +232,9 @@ jobs:
           smoke="$RUNNER_TEMP/core-smoke.txt"
           [ -f "$smoke" ] || exit 0
           marker="<!-- kuna-core-smoke -->"
-          pr=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number' || true)
+          pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \
+            --jq '[.[] | select(.state == "open") | .number] | first // empty' 2>/dev/null || true)
+          [ -n "$pr" ] || pr=$(gh pr list --head "$GITHUB_REF_NAME" --state open --json number --jq '.[0].number' || true)
           [ -n "$pr" ] || exit 0
           body=$(printf '%s\n### Rust core: %s on `sample.elf` at `%s`\n\n```\n%s\n```\n' \
             "$marker" "v1.1025" "${GITHUB_SHA:0:8}" "$(head -n 80 "$smoke" || true)")
