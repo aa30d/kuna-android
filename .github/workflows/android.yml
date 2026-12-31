@@ -108,9 +108,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release list --limit 100 --json tagName \
-            --jq '.[] | select(.tagName | startswith("apk-")) | .tagName' \
-            | tail -n +6 \
+          gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" --paginate \
+            --jq '.[] | select(.tag_name | startswith("apk-")) | "\(.created_at) \(.tag_name)"' \
+            | sort -r | tail -n +6 | awk '{print $2}' \
             | while read -r tag; do gh release delete "$tag" --yes --cleanup-tag; done
 
       # The engine's own output for the bundled sample, posted (and then refreshed) on the
