@@ -58,8 +58,8 @@ jobs:
         env:
           KUNA_CORE_VERSION: v1.1025
         run: |
-          {
           set -euxo pipefail
+          exec > >(tee -a "$BUILD_LOG") 2>&1
           work="$RUNNER_TEMP/kuna-core"
           rm -rf "$work"
           mkdir -p "$work/host" "$work/device"
@@ -92,22 +92,23 @@ jobs:
             echo
             echo "\$ kuna disassemble sample.elf $entry --addr --count 12"
             "$host_bin" disassemble "$sample" "$entry" --addr --count 12 | head -n 15 || true
-          } > "$RUNNER_TEMP/core-smoke.txt" 2>&1 || echo "smoke test failed" >> "$RUNNER_TEMP/core-smoke.txt"
+          } > "$GITHUB_WORKSPACE/core-smoke.txt" 2>&1 || echo "smoke test failed" >> "$GITHUB_WORKSPACE/core-smoke.txt"
           cat "$RUNNER_TEMP/core-smoke.txt"
           # The arm64 build is the one a phone runs; prove it starts even though this runner
           # cannot execute it natively.
           sudo apt-get update -qq > /dev/null 2>&1 || true
           sudo apt-get install -y -qq qemu-user-static > /dev/null 2>&1 || true
           if command -v qemu-aarch64-static > /dev/null; then
-              | tee -a "$RUNNER_TEMP/core-smoke.txt"
+              | tee -a "$GITHUB_WORKSPACE/core-smoke.txt"
           else
             echo "arm64: qemu unavailable, cross-arch start test skipped" \
-              | tee -a "$RUNNER_TEMP/core-smoke.txt"
+              | tee -a "$GITHUB_WORKSPACE/core-smoke.txt"
           fi
           mkdir -p app/src/main/jniLibs/arm64-v8a
           cp "$dev_bin" app/src/main/jniLibs/arm64-v8a/libkuna_core.so
           ls -l app/src/main/jniLibs/arm64-v8a/
-          } 2>&1 | tee -a "$BUILD_LOG"
+          file app/src/main/jniLibs/arm64-v8a/libkuna_core.so
+          du -sh app/src/main/jniLibs
 
       - name: Assemble debug APK
         run: |
@@ -141,7 +142,15 @@ jobs:
         run: |
           apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
           listing=$(unzip -l "$apk" | grep -E 'lib/' || true)
-          { echo; echo "apk lib/ entries:"; echo "$listing"; } >> "$RUNNER_TEMP/core-smoke.txt"
+          {
+            echo
+            echo "jniLibs on disk:"
+            ls -l app/src/main/jniLibs/arm64-v8a/ || true
+            echo "merged native libs:"
+            find app/build/intermediates -name '*kuna*' 2>/dev/null | head -n 10 || true
+            echo "apk lib/ entries:"
+            echo "$listing"
+          } >> "$GITHUB_WORKSPACE/core-smoke.txt"
           echo "$listing"
           unzip -l "$apk" | grep -q 'libkuna_core.so' || {
             echo "::error::libkuna_core.so did not make it into the APK"
@@ -229,7 +238,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          smoke="$RUNNER_TEMP/core-smoke.txt"
+          smoke="$GITHUB_WORKSPACE/core-smoke.txt"
           [ -f "$smoke" ] || exit 0
           marker="<!-- kuna-core-smoke -->"
           pr=$(gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/pulls" \

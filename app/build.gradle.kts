@@ -44,6 +44,10 @@ android {
         compose = true
     }
 
+    // The Rust core arrives as src/main/jniLibs/arm64-v8a/libkuna_core.so (download by CI, see
+    // .github/workflows/android.yml). Being explicit keeps it out of source-set guesswork.
+    sourceSets["main"].jniLibs.srcDirs("src/main/jniLibs")
+
     packaging {
         resources.excludes += setOf("/META-INF/{AL2.0,LGPL2.1}")
         // The Rust core is exec'd straight out of nativeLibraryDir, which only works when
