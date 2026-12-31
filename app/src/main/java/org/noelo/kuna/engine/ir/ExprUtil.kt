@@ -46,6 +46,11 @@ object ExprUtil {
     fun fold(expr: Expr): Expr = rewrite(expr) { e -> foldOne(e) }
 
     private fun foldOne(e: Expr): Expr? {
+        if (e is Expr.Cast) {
+            val inner = e.operand
+            if (inner is Expr.Cast && inner.size == e.size && inner.kind == e.kind) return inner
+            return null
+        }
         if (e !is Expr.Bin) return null
         val l = e.left
         val r = e.right

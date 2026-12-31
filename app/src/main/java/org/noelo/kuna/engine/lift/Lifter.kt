@@ -300,8 +300,12 @@ class Lifter(
             }
             FlowKind.STOP, FlowKind.INTERRUPT -> {
                 if (m == "int3" || m == "ud2" || m == "hlt") return
-                block.stmts.add(Stmt.Unsupported(insn.text, insn.addr))
-                return
+                // syscall/svc/int fall through to the mnemonic switch, which models them as a
+                // call into the kernel rather than reporting them as unmodelled.
+                if (m != "syscall" && m != "svc" && m != "sysenter" && m != "int") {
+                    block.stmts.add(Stmt.Unsupported(insn.text, insn.addr))
+                    return
+                }
             }
             else -> {}
         }
@@ -455,9 +459,19 @@ class Lifter(
             "b", "bl", "br", "blr", "cbz", "cbnz", "tbz", "tbnz" -> Unit
 
             "syscall", "sysenter", "int", "svc" -> {
-                block.stmts.add(
-                    Stmt.CallStmt(Expr.Call(null, "syscall", emptyList(), 8, returnsValue = false), insn.addr),
-                )
+                // The Linux ABI: number in rax (x86-64) or x8 (AArch64), then up to six
+                // argument registers, result in rax/x0.
+                val args = ArrayList<Expr>(7)
+                if (arch == Arch.AARCH64) {
+                    args.add(readReg("x8", ptrSize))
+                    for (r in listOf("x0", "x1", "x2", "x3", "x4", "x5")) args.add(readReg(r, ptrSize))
+                } else {
+                    args.add(readReg("rax", ptrSize))
+                    for (r in listOf("rdi", "rsi", "rdx", "r10", "r8", "r9")) args.add(readReg(r, ptrSize))
+                }
+                val call = Expr.Call(null, "syscall", args, ptrSize, returnsValue = true)
+                block.stmts.add(Stmt.CallStmt(call, insn.addr))
+                writeOperand(Operand.Reg(returnReg, ptrSize), call, insn.addr)
             }
 
             "bswap" -> if (ops.isNotEmpty()) {

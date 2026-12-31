@@ -38,6 +38,7 @@ class DataflowPhase : Phase {
                     folded++
                     if (simplified != null) kept.add(simplified)
                 }
+                dead += foldUsedCalls(kept)
                 propagated += propagateTemporaries(kept)
                 val afterDead = removeDeadAssignments(kept, liveKeys)
                 dead += kept.size - afterDead.size
@@ -208,12 +209,30 @@ class DataflowPhase : Phase {
     private fun substExpr(expr: Expr, key: String, value: Expr): Expr =
         ExprUtil.rewrite(expr) { e -> if (e is Expr.VarRef && e.key == key) value else null }
 
+    /**
+     * `call f; v = rax` lifts to a bare CallStmt followed by `v = f(...)`. When the call's
+     * value is consumed by an assignment the standalone statement is redundant.
+     */
+    private fun foldUsedCalls(stmts: MutableList<Stmt>): Int {
+        val consumed = HashSet<Expr.Call>()
+        for (stmt in stmts) {
+            if (stmt is Stmt.Assign && stmt.src is Expr.Call) consumed.add(stmt.src as Expr.Call)
+        }
+        if (consumed.isEmpty()) return 0
+        val before = stmts.size
+        stmts.removeAll { it is Stmt.CallStmt && it.call.returnsValue && it.call in consumed }
+        return before - stmts.size
+    }
+
     private fun removeDeadAssignments(stmts: List<Stmt>, liveKeys: Set<String>): List<Stmt> {
         val out = ArrayList<Stmt>(stmts.size)
         for (stmt in stmts) {
             if (stmt is Stmt.Assign) {
                 val dst = stmt.dst
-                if (dst is Expr.VarRef && dst.kind == VarKind.REGISTER && dst.key !in liveKeys) {
+                if (dst is Expr.VarRef &&
+                    (dst.kind == VarKind.REGISTER || dst.kind == VarKind.STACK) &&
+                    dst.key !in liveKeys
+                ) {
                     // The register value is never read: drop the spill.
                     continue
                 }
