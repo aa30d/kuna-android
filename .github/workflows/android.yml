@@ -96,17 +96,28 @@ jobs:
           cat "$GITHUB_WORKSPACE/core-smoke.txt"
           # The release binary keeps its symbols; the APK does not need them, and stripping
           # takes ~50 MB off what a phone has to download.
-          sudo apt-get update -qq > /dev/null 2>&1 || true
-          sudo apt-get install -y -qq qemu-user-static binutils-aarch64-linux-gnu > /dev/null 2>&1 || true
+          { echo "host arch: $(file -b "$host_bin")"; echo "device arch: $(file -b "$dev_bin")"; } \
+            >> "$GITHUB_WORKSPACE/core-smoke.txt"
+          if ! command -v aarch64-linux-gnu-strip > /dev/null; then
+            sudo apt-get update -qq >> "$GITHUB_WORKSPACE/core-smoke.txt" 2>&1 || true
+            sudo apt-get install -y -qq binutils-aarch64-linux-gnu qemu-user-static \
+              >> "$GITHUB_WORKSPACE/core-smoke.txt" 2>&1 || true
+          fi
+          strip_tool=$(command -v aarch64-linux-gnu-strip || true)
+          if [ -z "$strip_tool" ]; then
+            strip_tool=$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/ndk" -name llvm-strip 2>/dev/null | head -n 1 || true)
+          fi
           stripped="$work/device/kuna-stripped"
           cp "$dev_bin" "$stripped"
-          if command -v aarch64-linux-gnu-strip > /dev/null; then
-            aarch64-linux-gnu-strip --strip-all "$stripped" || cp "$dev_bin" "$stripped"
-          elif command -v llvm-strip > /dev/null; then
-            llvm-strip --strip-all "$stripped" || cp "$dev_bin" "$stripped"
+          if [ -n "$strip_tool" ]; then
+            echo "stripping with $strip_tool" >> "$GITHUB_WORKSPACE/core-smoke.txt"
+            "$strip_tool" --strip-all "$stripped" || cp "$dev_bin" "$stripped"
+          else
+            echo "no strip tool available, shipping the release binary as is" \
+              >> "$GITHUB_WORKSPACE/core-smoke.txt"
           fi
           chmod +x "$stripped"
-          ls -l "$dev_bin" "$stripped" | tee -a "$GITHUB_WORKSPACE/core-smoke.txt"
+          { echo "sizes:"; ls -l "$dev_bin" "$stripped"; } >> "$GITHUB_WORKSPACE/core-smoke.txt"
           # The arm64 build is the one a phone runs; prove it starts even though this runner
           # cannot execute it natively. This runs after stripping on purpose.
           if command -v qemu-aarch64-static > /dev/null; then
