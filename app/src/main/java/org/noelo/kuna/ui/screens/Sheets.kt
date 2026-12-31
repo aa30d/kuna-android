@@ -233,11 +233,13 @@ fun DataDialog(address: Long, dump: String, onDismiss: () -> Unit) {
                     ) {
                         Text(
                             text = dump,
-                            color = colors.textDim,
-                            fontFamily = FontFamily.Monospace,
-                            fontSize = 10.5.sp,
-                            lineHeight = 15.sp,
-                            textDirection = TextDirection.Ltr,
+                            style = androidx.compose.ui.text.TextStyle(
+                                color = colors.textDim,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = 10.5.sp,
+                                lineHeight = 15.sp,
+                                textDirection = TextDirection.Ltr,
+                            ),
                         )
                     }
                 }
