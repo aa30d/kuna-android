@@ -24,13 +24,26 @@ import org.noelo.kuna.engine.phases.PhaseId
 import org.noelo.kuna.engine.phases.PhaseTiming
 import java.io.File
 
-enum class AppScreen { HOME, WORKBENCH, PHASES, OPTIONS }
+enum class AppScreen { HOME, WORKBENCH, OPTIONS }
 
+/** The workbench views, the same set decompile.run offers. */
 enum class WorkspaceTab(val label: String) {
-    SOURCE("C"),
-    ASM("ASM"),
-    CFG("CFG"),
+    CODE("Code"),
+    ASM("Assembly"),
+    SPLIT("Side by side"),
+    BYTES("Bytes"),
+    STACK("Stack"),
+    DATA("Data"),
+    VIEW("View options"),
 }
+
+/** One row of the stack view: a recovered local or parameter. */
+data class StackRow(
+    val name: String,
+    val type: String,
+    val location: String,
+    val kind: String,
+)
 
 data class CfgBlockView(
     val id: Int,
@@ -49,7 +62,7 @@ data class KunaUiState(
     val summaries: List<FunctionSummary> = emptyList(),
     val selectedFunction: Long? = null,
     val selectedLine: Int = 0,
-    val tab: WorkspaceTab = WorkspaceTab.SOURCE,
+    val tab: WorkspaceTab = WorkspaceTab.CODE,
     val sideBySide: Boolean = true,
     val error: String? = null,
     val stats: ProgramStats? = null,
@@ -70,6 +83,21 @@ data class KunaUiState(
     /** Why the native core cannot run here, when it cannot. */
     val coreProblem: String? = null,
     val inputBytes: Long = 0L,
+    /** Raw text of the assembly view (native core) or the rendered listing (kotlin engine). */
+    val asmText: String = "",
+    /** Hexdump text of the byte / data view. */
+    val dumpText: String = "",
+    /** What the dump is anchored at, so the header can say it. */
+    val dumpAddress: Long = 0L,
+    val stackRows: List<StackRow> = emptyList(),
+    /** Addresses that appear as literals in the current C, offered as data shortcuts. */
+    val dataCandidates: List<Long> = emptyList(),
+    val editMode: Boolean = false,
+    val editText: String = "",
+    /** Functions whose C the user changed locally, keyed by address. */
+    val editedFunctions: Int = 0,
+    val showLineNumbers: Boolean = true,
+    val patchCount: Int = 0,
 )
 
 /**
@@ -78,7 +106,7 @@ data class KunaUiState(
  * Two engines sit behind the workbench. The Rust core (Noelo-Lab/kuna's own build, shipped in
  * the APK) is preferred: it analyses from disk and streams one function at a time, so a 60 MB
  * input never enters the JVM heap. The Kotlin engine stays as the fallback on ABIs the core is
- * not packaged for, and it is what supplies the assembly and CFG views.
+ * not packaged for.
  */
 class WorkbenchViewModel : ViewModel() {
 
@@ -91,6 +119,7 @@ class WorkbenchViewModel : ViewModel() {
     private var nativeSession: NativeSession? = null
     private var currentOptions = OptionSet.defaults()
     private var appContext: Context? = null
+    private val edits = HashMap<Long, String>()
 
     // The P0 knowledge plane is rebuilt with every analysis, so the UI keeps its own log of
     // user renames and replays them: renaming a function survives re-running the pipeline.
@@ -262,7 +291,7 @@ class WorkbenchViewModel : ViewModel() {
                         warnings = emptyList(),
                         selectedFunction = first,
                         selectedLine = 0,
-                        tab = WorkspaceTab.SOURCE,
+                        tab = WorkspaceTab.CODE,
                         revision = it.revision + 1,
                         codeText = if (first == null) "/* no functions recovered */" else "",
                         message = "${summaries.size} functions · rust core · " +
@@ -299,6 +328,7 @@ class WorkbenchViewModel : ViewModel() {
                     if (it.selectedFunction != address) it
                     else it.copy(
                         codeText = text,
+                        dataCandidates = candidatesOf(text),
                         analyzing = false,
                         progressLabel = "",
                         revision = it.revision + 1,
@@ -370,10 +400,11 @@ class WorkbenchViewModel : ViewModel() {
                         warnings = program.warnings(),
                         selectedFunction = first,
                         selectedLine = 0,
-                        tab = WorkspaceTab.SOURCE,
+                        tab = WorkspaceTab.CODE,
                         revision = it.revision + 1,
                         progressLabel = "",
                         codeText = first?.let { address -> program.text(address) } ?: "",
+                        dataCandidates = candidatesOf(first?.let { address -> program.text(address) } ?: ""),
                         message = "kotlin engine · ${summaries.size} functions",
                     )
                 }
@@ -418,15 +449,24 @@ class WorkbenchViewModel : ViewModel() {
 
     fun selectFunction(address: Long) {
         val program = _state.value.program
+        val edited = edits[address]
         _state.update {
             it.copy(
                 selectedFunction = address,
                 selectedLine = 0,
                 revision = it.revision + 1,
-                codeText = program?.text(address) ?: it.codeText,
+                asmText = "",
+                dumpText = "",
+                dumpAddress = 0L,
+                stackRows = emptyList(),
+                editMode = false,
+                editText = "",
+                codeText = edited ?: program?.text(address) ?: "",
+                dataCandidates = candidatesOf(edited ?: program?.text(address) ?: ""),
             )
         }
-        if (program == null) loadNativeCode(address)
+        if (edited == null && program == null) loadNativeCode(address)
+        loadTab(_state.value.tab)
     }
 
     fun selectLine(line: Int) {
@@ -435,6 +475,298 @@ class WorkbenchViewModel : ViewModel() {
 
     fun setTab(tab: WorkspaceTab) {
         _state.update { it.copy(tab = tab) }
+        loadTab(tab)
+    }
+
+    fun setShowLineNumbers(on: Boolean) {
+        _state.update { it.copy(showLineNumbers = on) }
+    }
+
+    /** Fetch whatever the freshly selected view needs, once. */
+    private fun loadTab(tab: WorkspaceTab) {
+        val address = _state.value.selectedFunction ?: return
+        when (tab) {
+            WorkspaceTab.ASM, WorkspaceTab.SPLIT -> loadAsm(address)
+            WorkspaceTab.BYTES -> loadDump(address, isCode = true)
+            WorkspaceTab.STACK -> loadStack(address)
+            WorkspaceTab.DATA -> loadDump(_state.value.dumpAddress.takeIf { it != 0L } ?: defaultDataAddress(), isCode = false)
+            WorkspaceTab.CODE, WorkspaceTab.VIEW -> Unit
+        }
+    }
+
+    // --- side views ---------------------------------------------------------------------
+
+    private fun loadAsm(address: Long) {
+        val session = nativeSession
+        if (session == null) {
+            _state.update {
+                it.copy(
+                    asmText = kotlinAsm(address),
+                    dumpAddress = address,
+                )
+            }
+            return
+        }
+        _state.update { it.copy(analyzing = true, progressLabel = "rust core · disassembling 0x%x".format(address)) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { session.disassemble(address) } }
+            outcome.onSuccess { text ->
+                _state.update {
+                    it.copy(
+                        asmText = text,
+                        dumpAddress = address,
+                        analyzing = false,
+                        progressLabel = "",
+                    )
+                }
+            }.onFailure { failure ->
+                _state.update {
+                    it.copy(
+                        asmText = "/* ${failure.message ?: "the rust core failed"} */",
+                        analyzing = false,
+                        progressLabel = "",
+                        error = failure.message,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadDump(address: Long, isCode: Boolean) {
+        val session = nativeSession
+        if (session == null) {
+            _state.update { it.copy(dumpText = hexDump(address, 512), dumpAddress = address) }
+            return
+        }
+        _state.update { it.copy(analyzing = true, progressLabel = "rust core · reading 0x%x".format(address)) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching { session.read(address, if (isCode) 512 else 768) }
+            }
+            outcome.onSuccess { text ->
+                _state.update {
+                    it.copy(
+                        dumpText = text,
+                        dumpAddress = address,
+                        analyzing = false,
+                        progressLabel = "",
+                    )
+                }
+            }.onFailure { failure ->
+                _state.update {
+                    it.copy(
+                        dumpText = failure.message ?: "the rust core failed",
+                        analyzing = false,
+                        progressLabel = "",
+                        error = failure.message,
+                    )
+                }
+            }
+        }
+    }
+
+    private fun loadStack(address: Long) {
+        val session = nativeSession
+        if (session == null) {
+            _state.update { it.copy(stackRows = kotlinStack(address)) }
+            return
+        }
+        _state.update { it.copy(analyzing = true, progressLabel = "rust core · recovering variables") }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) { runCatching { session.variables(address) } }
+            outcome.onSuccess { rows ->
+                _state.update {
+                    it.copy(stackRows = rows, analyzing = false, progressLabel = "")
+                }
+            }.onFailure { failure ->
+                _state.update {
+                    it.copy(
+                        stackRows = emptyList(),
+                        analyzing = false,
+                        progressLabel = "",
+                        error = failure.message,
+                    )
+                }
+            }
+        }
+    }
+
+    /** Addresses that appear as literals in the C, offered as shortcuts in the data view. */
+    private fun candidatesOf(text: String): List<Long> =
+        Regex("0x[0-9a-fA-F]{3,}").findAll(text)
+            .mapNotNull { it.value.removePrefix("0x").toLongOrNull(16) }
+            .filter { it > 0x100 && it < 0x7fffffffffff }
+            .distinct()
+            .take(12)
+            .toList()
+
+    private fun kotlinAsm(address: Long): String {
+        val program = _state.value.program ?: return ""
+        val lines = program.disassembly(address)
+        if (lines.isEmpty()) return ""
+        val builder = StringBuilder()
+        for (insn in lines) {
+            builder.append("%08x  ".format(insn.addr))
+            builder.append(insn.hexBytes().padEnd(26))
+            builder.append(insn.text)
+            builder.append('\n')
+        }
+        return builder.toString()
+    }
+
+    private fun kotlinStack(address: Long): List<StackRow> {
+        val function = _state.value.program?.function(address) ?: return emptyList()
+        return function.variables.values.map { variable ->
+            StackRow(
+                name = variable.name,
+                type = variable.type.cName,
+                location = when (variable.kind) {
+                    org.noelo.kuna.engine.ir.VarKind.STACK -> "rsp+0x%x".format(variable.offset)
+                    org.noelo.kuna.engine.ir.VarKind.REGISTER -> variable.key
+                    else -> variable.kind.name.lowercase()
+                },
+                kind = variable.kind.name.lowercase(),
+            )
+        }
+    }
+
+    /** Where the data view opens when no address has been picked yet. */
+    private fun defaultDataAddress(): Long {
+        val program = _state.value.program
+        if (program != null) {
+            val first = program.image.segments.firstOrNull { !it.executable && it.bytes.isNotEmpty() }
+                ?: program.image.segments.firstOrNull()
+            if (first != null) return first.vaddr
+        }
+        return _state.value.selectedFunction ?: 0L
+    }
+
+    fun showDataAt(address: Long) {
+        _state.update { it.copy(dumpAddress = address, tab = WorkspaceTab.DATA) }
+        loadDump(address, isCode = false)
+    }
+
+    // --- editing ------------------------------------------------------------------------
+
+    fun beginEdit() {
+        _state.update { it.copy(editMode = true, editText = it.codeText) }
+    }
+
+    fun cancelEdit() {
+        _state.update { it.copy(editMode = false, editText = "") }
+    }
+
+    fun updateEdit(text: String) {
+        _state.update { it.copy(editText = text) }
+    }
+
+    /**
+     * Keep the user's version of a function. The engine is not re-run from edited C — the core
+     * has no such input surface — so the edit is held here, survives re-analysis, and is what
+     * the code pane shows from now on.
+     */
+    fun commitEdit() {
+        val address = _state.value.selectedFunction ?: return
+        val text = _state.value.editText
+        if (text.isBlank()) {
+            cancelEdit()
+            return
+        }
+        edits[address] = text
+        _state.update {
+            it.copy(
+                codeText = text,
+                editMode = false,
+                editText = "",
+                editedFunctions = edits.size,
+                message = "edit kept locally · 0x%x".format(address),
+                revision = it.revision + 1,
+            )
+        }
+    }
+
+    fun revertEdit() {
+        val address = _state.value.selectedFunction ?: return
+        edits.remove(address)
+        _state.update {
+            it.copy(
+                editMode = false,
+                editText = "",
+                editedFunctions = edits.size,
+                codeText = "",
+                revision = it.revision + 1,
+                message = "edit reverted",
+            )
+        }
+        if (_state.value.program != null) {
+            val program = _state.value.program!!
+            _state.update { it.copy(codeText = program.text(address)) }
+        } else {
+            loadNativeCode(address)
+        }
+    }
+
+    /**
+     * Patch bytes at a *file offset* in the staged copy and re-analyse it. This is how an
+     * offset the user already knows becomes something the engine sees.
+     */
+    fun patchBytes(offset: Long, hex: String) {
+        val file = staged ?: return
+        val bytes = parseHex(hex)
+        if (bytes == null || bytes.isEmpty()) {
+            _state.update { it.copy(error = "that is not a hex byte string") }
+            return
+        }
+        val context = appContext ?: return
+        viewModelScope.launch {
+            val written = withContext(Dispatchers.IO) {
+                runCatching {
+                    java.io.RandomAccessFile(file, "rw").use { handle ->
+                        if (offset < 0 || offset >= handle.length()) {
+                            error("offset 0x%x is outside the file (0x%x bytes)".format(offset, handle.length()))
+                        }
+                        handle.seek(offset)
+                        handle.write(bytes)
+                    }
+                }
+            }
+            written.onSuccess {
+                _state.update { state ->
+                    state.copy(
+                        patchCount = state.patchCount + bytes.size,
+                        message = "patched ${bytes.size} bytes at file offset 0x%x".format(offset),
+                    )
+                }
+                // The engine has to see the new bytes.
+                if (nativeSession != null || kotlinBytes != null) reanalyse()
+            }.onFailure { failure ->
+                _state.update { it.copy(error = failure.message ?: "the patch could not be written") }
+            }
+        }
+    }
+
+    private fun parseHex(text: String): ByteArray? {
+        val cleaned = text.filter { !it.isWhitespace() && it != ',' && it != ':' && it != 'x' }
+        if (cleaned.isEmpty() || cleaned.length % 2 != 0) return null
+        val out = ByteArray(cleaned.length / 2)
+        for (i in out.indices) {
+            val value = cleaned.substring(i * 2, i * 2 + 2).toIntOrNull(16) ?: return null
+            out[i] = value.toByte()
+        }
+        return out
+    }
+
+    /** Jump to an address typed as hex or decimal; picks the function that contains it. */
+    fun goto(text: String) {
+        val trimmed = text.trim().removePrefix("0x").removePrefix("0X")
+        val value = trimmed.toLongOrNull(16) ?: return
+        val match = _state.value.summaries.lastOrNull { it.address <= value }
+            ?: _state.value.summaries.firstOrNull()
+        if (match != null) {
+            selectFunction(match.address)
+        } else {
+            showDataAt(value)
+        }
     }
 
     fun toggleSideBySide() {

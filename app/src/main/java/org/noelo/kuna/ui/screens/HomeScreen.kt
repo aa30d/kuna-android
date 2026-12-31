@@ -52,8 +52,6 @@ fun HomeScreen(
     state: KunaUiState,
     onOpenFile: () -> Unit,
     onLoadSample: () -> Unit,
-    onOpenPhases: () -> Unit,
-    onOpenOptions: () -> Unit,
     onOpenRecent: (Long) -> Unit,
 ) {
     val colors = LocalKunaColors.current

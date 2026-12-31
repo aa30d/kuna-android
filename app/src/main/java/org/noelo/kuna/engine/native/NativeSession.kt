@@ -80,6 +80,89 @@ class NativeSession(
         return text
     }
 
+    /** The hexdump view of an address, exactly as `kuna read` prints it. */
+    fun read(address: Long, bytes: Int = 512): String {
+        val result = NativeCore.run(
+            binary,
+            listOf("read", input.absolutePath, "0x%x".format(address), "--bytes", bytes.toString()),
+            workspace,
+            timeoutSeconds = 600,
+        )
+        if (!result.ok) throw NativeFailure(result.failure())
+        return result.stdout
+    }
+
+    /**
+     * Locals and parameters of one function. The JSON record is pretty-printed one field per
+     * line, so a line scan recovers the rows without materialising the whole document.
+     */
+    fun variables(address: Long): List<StackEntry> {
+        val result = NativeCore.run(
+            binary,
+            listOf("decompile", input.absolutePath, "0x%x".format(address), "--addr", "--json"),
+            workspace,
+            timeoutSeconds = 900,
+            capBytes = 16 shl 20,
+        )
+        if (!result.ok) throw NativeFailure(result.failure())
+        return parseVariables(result.stdout)
+    }
+
+    data class StackEntry(val name: String, val type: String, val location: String, val kind: String)
+
+    private fun parseVariables(json: String): List<StackEntry> {
+        val rows = ArrayList<StackEntry>()
+        var name: String? = null
+        var type = ""
+        var kind = ""
+        var offset: Long? = null
+        var argIndex: Int? = null
+        fun flush() {
+            val current = name
+            if (current != null) {
+                val location = when {
+                    offset != null -> "rsp%+d".format(offset)
+                    argIndex != null -> "arg%d".format(argIndex)
+                    else -> ""
+                }
+                rows.add(StackEntry(current, type, location, kind))
+            }
+            name = null
+            type = ""
+            kind = ""
+            offset = null
+            argIndex = null
+        }
+        for (line in json.lineSequence()) {
+            val trimmed = line.trim()
+            when {
+                trimmed.startsWith("\"name\":") -> {
+                    flush()
+                    name = stringValue(trimmed)
+                }
+                trimmed.startsWith("\"type\":") -> type = stringValue(trimmed)
+                trimmed.startsWith("\"kind\":") -> kind = stringValue(trimmed)
+                trimmed.startsWith("\"stack_offset\":") -> offset = numberValue(trimmed)
+                trimmed.startsWith("\"arg_index\":") -> argIndex = numberValue(trimmed)?.toInt()
+            }
+        }
+        flush()
+        return rows.filter { it.name.isNotEmpty() }
+    }
+
+    private fun stringValue(line: String): String {
+        val start = line.indexOf('"', line.indexOf(':') + 1)
+        if (start < 0) return ""
+        val end = line.indexOf('"', start + 1)
+        if (end < 0) return ""
+        return line.substring(start + 1, end)
+    }
+
+    private fun numberValue(line: String): Long? {
+        val tail = line.substringAfter(':', "").trim().trimEnd(',', '}')
+        return tail.toLongOrNull()
+    }
+
     fun close() {
         codeCache.clear()
         asmCache.clear()

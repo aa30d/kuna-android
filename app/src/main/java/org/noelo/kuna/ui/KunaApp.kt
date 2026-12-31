@@ -23,7 +23,6 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import org.noelo.kuna.ui.screens.HomeScreen
 import org.noelo.kuna.ui.screens.OptionsScreen
-import org.noelo.kuna.ui.screens.PhasesScreen
 import org.noelo.kuna.ui.screens.WorkbenchScreen
 
 @Composable
@@ -60,7 +59,6 @@ fun KunaApp(vm: WorkbenchViewModel = viewModel()) {
                     state = state,
                     onOpenFile = { openDocument.launch(arrayOf("*/*")) },
                     onLoadSample = { vm.openSample(context) },
-                    onOpenPhases = { vm.setScreen(AppScreen.PHASES) },
                     onOpenOptions = { vm.setScreen(AppScreen.OPTIONS) },
                     onOpenRecent = { vm.selectFunction(it); vm.setScreen(AppScreen.WORKBENCH) },
                 )
@@ -69,13 +67,7 @@ fun KunaApp(vm: WorkbenchViewModel = viewModel()) {
                     state = state,
                     vm = vm,
                     onBack = { vm.setScreen(AppScreen.HOME) },
-                    onOpenPhases = { vm.setScreen(AppScreen.PHASES) },
                     onOpenOptions = { vm.setScreen(AppScreen.OPTIONS) },
-                )
-
-                AppScreen.PHASES -> PhasesScreen(
-                    state = state,
-                    onBack = { vm.setScreen(if (state.fileName.isNotEmpty()) AppScreen.WORKBENCH else AppScreen.HOME) },
                 )
 
                 AppScreen.OPTIONS -> OptionsScreen(

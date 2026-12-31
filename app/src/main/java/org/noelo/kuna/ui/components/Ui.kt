@@ -1,6 +1,10 @@
 package org.noelo.kuna.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -351,6 +355,51 @@ fun CopyableMessage(
                     tint = colors.textDim,
                     modifier = Modifier.size(16.dp),
                 )
+            }
+        }
+    }
+}
+
+/**
+ * A read-only, selectable, left-to-right monospace text view with both scroll axes. Used for
+ * everything the Rust core hands back as text (assembly, hexdumps), so a new view costs no
+ * parser and loses nothing the engine printed.
+ */
+@Composable
+fun TextPane(
+    text: String,
+    modifier: Modifier = Modifier,
+    placeholder: String = "",
+    fontSize: androidx.compose.ui.unit.TextUnit = 11.5.sp,
+) {
+    val colors = LocalKunaColors.current
+    val vertical = androidx.compose.foundation.rememberScrollState()
+    val horizontal = androidx.compose.foundation.rememberScrollState()
+    Box(modifier.fillMaxWidth().background(colors.panel)) {
+        if (text.isEmpty()) {
+            EmptyHint(placeholder.ifEmpty { "nothing to show" })
+        } else {
+            LtrContent {
+                SelectionContainer {
+                    Box(
+                        Modifier
+                            .fillMaxSize()
+                            .verticalScroll(vertical)
+                            .horizontalScroll(horizontal)
+                            .padding(10.dp),
+                    ) {
+                        Text(
+                            text = text,
+                            style = androidx.compose.ui.text.TextStyle(
+                                color = colors.textDim,
+                                fontFamily = FontFamily.Monospace,
+                                fontSize = fontSize,
+                                lineHeight = fontSize * 1.55f,
+                                textDirection = TextDirection.Ltr,
+                            ),
+                        )
+                    }
+                }
             }
         }
     }
